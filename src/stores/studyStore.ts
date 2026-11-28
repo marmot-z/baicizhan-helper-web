@@ -14,9 +14,14 @@ import {
   type TopicLearnRecordMap,
 } from '../types/studyRecord';
 
-const inflightBookSyncs = new Map<number, Promise<StudySyncResult>>();
+const inflightBookSyncs = new Map<string, Promise<StudySyncResult>>();
 const STUDY_STORAGE_KEY = 'study-storage';
 const STUDY_STORAGE_VERSION = 1;
+const MANUAL_SYNC_RETRY_COOLDOWN_MS = 60_000;
+
+export function getStudySyncScopeKey(bookId: number): string {
+  return JSON.stringify([accountSession.getStorageKey(), accountSession.getVersion(), bookId]);
+}
 
 type PersistedStudyStateV1 = Pick<
   StudyState,
@@ -55,6 +60,8 @@ interface StudyState {
   recomputeHomeState: (bookId: number) => StudyHomeState;
   syncCurrentBookState: (bookId?: number, options?: StudySyncOptions) => Promise<StudySyncResult | undefined>;
   syncResults: Record<number, StudySyncResult>;
+  manualSyncRetryAfter: Record<string, number>;
+  syncFailures: Partial<Record<string, 'storage' | 'sync'>>;
   fetchStudyData: () => Promise<void>;
   refreshStudyPlans: () => Promise<SelectBookPlanInfo[]>;
   switchStudyBook: (plan: SelectBookPlanInfo) => Promise<void>;
@@ -235,6 +242,7 @@ async function syncBookState(
     throw new AccountSessionChangedError();
   }
   const version = accountSession.getVersion();
+  const scopeKey = getStudySyncScopeKey(bookId);
   const apply = (result: StudySyncResult) => {
     accountSession.assertCurrent(version);
     const records = createRecordMap(studyRecordStore.getAllRecords(bookId));
@@ -244,6 +252,7 @@ async function syncBookState(
     const preparationError = ready ? null : '学习进度获取失败，请检查网络后重试';
     set({
       syncResults: { ...state.syncResults, [bookId]: result },
+      syncFailures: { ...state.syncFailures, [scopeKey]: undefined },
       ...(active ? {
         learnRecords: records,
         homeState: ready ? calculateHomeState({
@@ -260,12 +269,21 @@ async function syncBookState(
     if (!ready) throw new Error(preparationError!);
     return result;
   };
-  const existing = inflightBookSyncs.get(bookId);
+  const existing = inflightBookSyncs.get(scopeKey);
   if (existing) return apply(await existing);
+  if (options.userInitiated) {
+    const now = Date.now();
+    if ((typeof navigator !== 'undefined' && navigator.onLine === false)
+      || (get().manualSyncRetryAfter[scopeKey] ?? 0) > now) return;
+    // Record admission before any await, so repeated clicks cannot start another retry.
+    set({ manualSyncRetryAfter: { ...get().manualSyncRetryAfter, [scopeKey]: now + MANUAL_SYNC_RETRY_COOLDOWN_MS } });
+  }
+  let failure: 'storage' | 'sync' = 'storage';
   const task = (async () => {
     set({ syncingBookId: bookId });
     await studyRecordStore.initialize();
     accountSession.assertCurrent(version);
+    failure = 'sync';
     if ((get().studyPlan?.book_id ?? get().currentBook?.id) === bookId && get().wordListBookId !== bookId) {
       const roadmap = await studyService.getRoadmap(bookId);
       accountSession.assertCurrent(version);
@@ -276,14 +294,15 @@ async function syncBookState(
     }
     return syncLearningRecords(bookId, options);
   })().finally(() => {
-    if (inflightBookSyncs.get(bookId) === task) inflightBookSyncs.delete(bookId);
+    if (inflightBookSyncs.get(scopeKey) === task) inflightBookSyncs.delete(scopeKey);
     if (version === accountSession.getVersion() && get().syncingBookId === bookId) set({ syncingBookId: null });
   });
-  inflightBookSyncs.set(bookId, task);
+  inflightBookSyncs.set(scopeKey, task);
   try {
     return apply(await task);
   } catch (error) {
     accountSession.assertCurrent(version);
+    set({ syncFailures: { ...get().syncFailures, [scopeKey]: failure } });
     if ((get().studyPlan?.book_id ?? get().currentBook?.id) === bookId) {
       set({ studyStateError: error instanceof Error ? error.message : String(error) });
     }
@@ -363,6 +382,8 @@ export const useStudyStore = create<StudyState>()(
       planLoadError: null,
       studyStateError: null,
       syncResults: {},
+      manualSyncRetryAfter: {},
+      syncFailures: {},
       lastStudyStatistics: null,
       lastReviewStatistics: null,
 
@@ -505,6 +526,8 @@ export const useStudyStore = create<StudyState>()(
           planLoadError: null,
           studyStateError: null,
           syncResults: {},
+          manualSyncRetryAfter: {},
+          syncFailures: {},
           lastStudyStatistics: null,
           lastReviewStatistics: null,
         });
