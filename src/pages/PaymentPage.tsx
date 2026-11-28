@@ -68,7 +68,7 @@ const PaymentPage: React.FC = () => {
     try {
       const state = await VipService.getOrderState(orderNo);
       
-      if (state === 2) {
+      if (state === 2 || state === 3 || state === 4) {
         // 支付成功
         clearInterval(pollingTimerRef.current!);
         setPaymentSuccess(true);
