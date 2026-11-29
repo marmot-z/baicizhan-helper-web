@@ -153,6 +153,30 @@
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
+.resourceLoading {
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.resourceLoading > .badge {
+  margin-bottom: 24px;
+}
+.loadingSpinner {
+  display: block;
+  width: 32px;
+  height: 32px;
+  margin: 0 auto;
+  border: 3px solid var(--border);
+  border-top-color: #3879d6;
+  border-radius: 50%;
+  animation: resource-spin 0.8s linear infinite;
+}
+@keyframes resource-spin {
+  to { transform: rotate(360deg); }
+}
 .stepHeading {
   color: var(--muted);
   font-size: 0.875rem;

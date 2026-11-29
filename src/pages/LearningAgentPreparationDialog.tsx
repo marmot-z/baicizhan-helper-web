@@ -5,7 +5,7 @@ import type { LearningPreparationResult, LearningPreparationUpdate, PreparedLear
 import shared from './LearningAgent.module.css';
 import styles from './LearningAgentPreparationDialog.module.css';
 
-const stages = { loading_details: '加载单词资料', generating: 'AI 正在生成学习内容', saving: '校验并保存学习内容' };
+const stages = { loading_details: '加载当前词资料', generating: 'AI 正在生成当前词学习内容', saving: '校验并保存当前词内容' };
 
 interface View {
   topicIds: number[];
@@ -62,7 +62,7 @@ export default function LearningAgentPreparationDialog({
       .then((result) => {
         if (!controller.signal.aborted) {
           setView((previous) => ({ ...previous, result, busy: false }));
-          if (result.complete && result.sessionId) onReady();
+          if (result.readyToStudy && result.sessionId) onReady();
         }
       })
       .catch((error: unknown) => {
@@ -72,8 +72,9 @@ export default function LearningAgentPreparationDialog({
     return () => controller.abort();
   }, [bookId, bookRevision, dailyNew, dailyReview, attempt, onReady]);
 
-  const title = view.busy ? '准备学习单词' : view.result?.complete ? '学习单词已准备好' : '学习单词尚未完成';
+  const title = view.busy ? '准备学习单词' : view.result?.readyToStudy ? '可以开始学习了' : '学习单词尚未准备好';
   const counted = view.progress && view.progress.stage !== 'generating';
+  const preparingTopicId = view.topicIds.find((topicId) => !view.words[topicId]);
   return (
     <dialog
       ref={dialog}
@@ -91,6 +92,9 @@ export default function LearningAgentPreparationDialog({
         <p className={styles.muted}>
           {profile.book?.name ?? `词书 #${bookId}`} · 每日新学 {dailyNew} 词
         </p>
+        {view.topicIds.length > 0 && (
+          <p className={styles.muted}>已选定 {view.topicIds.length} 词，当前词就绪后即可开始，其余单词会在学习时逐词准备。</p>
+        )}
         {view.busy && (
           <div className={shared.routeStatus} role="status">
             <div className={shared.routeStatusHeading}>
@@ -120,7 +124,9 @@ export default function LearningAgentPreparationDialog({
               ? dailyNew === 0
                 ? '每日新学为 0，未准备新词。'
                 : '当前学习路线已学完。'
-              : `已准备 ${view.result.succeeded} / ${view.result.topicIds.length} 词${view.result.failed ? `，${view.result.failed} 词需要重试` : '。'}`}
+              : view.result.readyToStudy
+                ? '当前词已准备好，即将开始学习。'
+                : '当前词尚未准备好，请重试加载。'}
           </p>
         )}
         <div className={styles.words}>
@@ -135,7 +141,8 @@ export default function LearningAgentPreparationDialog({
             ) : (
               <div className={styles.word} key={topicId}>
                 <p className={styles.placeholder}>
-                  {index + 1}. 单词 #{topicId} · {view.failures[topicId] ?? (view.busy ? '准备中…' : '尚未准备完成')}
+                  {index + 1}. 单词 #{topicId} ·{' '}
+                  {view.failures[topicId] ?? (topicId === preparingTopicId ? (view.busy ? '准备中…' : '尚未准备完成') : '学习时准备')}
                 </p>
               </div>
             );
@@ -146,9 +153,9 @@ export default function LearningAgentPreparationDialog({
         <button type="button" className={shared.secondaryAction} onClick={onClose}>
           {view.busy ? '取消准备' : '关闭'}
         </button>
-        {!view.busy && !view.result?.complete && (
+        {!view.busy && !view.result?.readyToStudy && view.result?.topicIds.length !== 0 && (
           <button type="button" className={shared.primaryAction} onClick={() => setAttempt((value) => value + 1)}>
-            重试未完成项
+            重试加载
           </button>
         )}
       </div>

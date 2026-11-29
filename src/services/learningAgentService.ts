@@ -4,7 +4,12 @@ import { accountSession } from './accountSession';
 import { useAuthStore } from '../stores/authStore';
 import { readSse } from './sse';
 import { isRecord, isPreparedWord, isTopicIds } from './learningPreparation';
-import type { LearningPreparationResult, LearningPreparationUpdate } from './learningPreparation';
+import type {
+  LearningPreparationResult,
+  LearningPreparationUpdate,
+  LearningWordPreparationCommand,
+  PreparedLearningWord,
+} from './learningPreparation';
 import { isStudySession } from './learningStudy';
 import type { GradeCommand, LearningStudySession, StudyCommand, StudySessionEnvelope } from './learningStudy';
 
@@ -22,6 +27,16 @@ export interface LearningAgentProfile {
 }
 
 const profilePath = '/agent/profile';
+
+function isPreparationProgress(value: Record<string, unknown>): boolean {
+  return (
+    ['loading_details', 'generating', 'saving'].includes(String(value.stage)) &&
+    Number.isSafeInteger(value.completed) &&
+    Number.isSafeInteger(value.total) &&
+    Number(value.completed) >= 0 &&
+    Number(value.total) >= Number(value.completed)
+  );
+}
 
 export type LearningRouteStage = 'loading_words' | 'planning' | 'ordering' | 'saving';
 export type LearningRouteUpdate =
@@ -214,6 +229,7 @@ export const learningAgentService = {
   ): Promise<LearningPreparationResult> {
     let selected: number[] | null = null;
     const ready = new Set<number>();
+    const failed = new Set<number>();
     return streamAgent('prepare-words', profile, signal, (event, value) => {
       if (event === 'selected') {
         if (selected || !isTopicIds(value.topicIds)) throw new Error('选词结果格式异常，请重试');
@@ -222,20 +238,15 @@ export const learningAgentService = {
       } else if (event === 'word_ready') {
         if (!isPreparedWord(value.word) || !selected?.includes(value.word.topicId)) throw new Error('单词内容格式异常，请重试');
         ready.add(value.word.topicId);
+        failed.delete(value.word.topicId);
         onUpdate({ type: 'word_ready', word: value.word });
       } else if (event === 'word_error') {
         if (!selected?.includes(Number(value.topicId)) || typeof value.message !== 'string')
           throw new Error('单词错误信息格式异常，请重试');
+        if (!ready.has(Number(value.topicId))) failed.add(Number(value.topicId));
         onUpdate({ type: 'word_error', topicId: Number(value.topicId), message: value.message });
       } else if (event === 'progress') {
-        if (
-          !['loading_details', 'generating', 'saving'].includes(String(value.stage)) ||
-          !Number.isSafeInteger(value.completed) ||
-          !Number.isSafeInteger(value.total) ||
-          Number(value.completed) < 0 ||
-          Number(value.total) < Number(value.completed)
-        )
-          throw new Error('准备进度格式异常，请重试');
+        if (!isPreparationProgress(value)) throw new Error('准备进度格式异常，请重试');
         onUpdate(value as unknown as LearningPreparationUpdate);
       } else if (event === 'done') {
         if (
@@ -246,18 +257,50 @@ export const learningAgentService = {
           !Number.isSafeInteger(value.succeeded) ||
           value.succeeded !== ready.size ||
           !Number.isSafeInteger(value.failed) ||
-          value.failed !== selected.length - ready.size ||
-          value.complete !== (ready.size === selected.length)
+          value.failed !== failed.size ||
+          selected.slice(0, ready.size).some((topicId) => !ready.has(topicId)) ||
+          value.complete !== (ready.size === selected.length) ||
+          typeof value.readyToStudy !== 'boolean' ||
+          (value.readyToStudy && !ready.size)
         )
           throw new Error('准备结果格式异常，请重试');
         return {
           sessionId: value.sessionId as string | null,
           topicIds: selected,
           succeeded: ready.size,
-          failed: selected.length - ready.size,
+          failed: failed.size,
           complete: ready.size === selected.length,
+          readyToStudy: value.readyToStudy,
         };
       }
     });
+  },
+
+  prepareWord(
+    command: LearningWordPreparationCommand,
+    signal: AbortSignal,
+    onUpdate?: (event: LearningPreparationUpdate) => void
+  ): Promise<PreparedLearningWord> {
+    return streamAgent(
+      'study-session/prepare-word',
+      { bookId: 0, bookRevision: command.bookRevision },
+      signal,
+      (event, value) => {
+        if (event === 'progress') {
+          if (!isPreparationProgress(value)) throw new Error('准备进度格式异常，请重试');
+          onUpdate?.(value as unknown as LearningPreparationUpdate);
+        } else if (event === 'word_ready' || event === 'done') {
+          if (
+            !isPreparedWord(value.word) ||
+            value.word.topicId !== command.topicId ||
+            (event === 'done' && value.sessionId !== command.sessionId)
+          )
+            throw new Error('单词准备结果格式异常，请重试');
+          if (event === 'done') return value.word;
+          onUpdate?.({ type: 'word_ready', word: value.word });
+        }
+      },
+      command
+    );
   },
 };

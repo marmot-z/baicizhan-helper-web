@@ -132,7 +132,7 @@ describe('learning route streaming service', () => {
   });
 
   it('prepares the server selection with per-word progress and a validated partial summary', async () => {
-    const result = { sessionId: 'fixture-session', topicIds: [3, 1], succeeded: 1, failed: 1, complete: false };
+    const result = { sessionId: 'fixture-session', topicIds: [3, 1], succeeded: 1, failed: 1, complete: false, readyToStudy: true };
     const fetch = vi.fn(async () => sse(
       frame('selected', { type: 'selected', topicIds: [3, 1] }) +
       frame('word_ready', { type: 'word_ready', word: readyWord }) +
@@ -147,6 +147,94 @@ describe('learning route streaming service', () => {
     expect(JSON.parse(String(init.body))).toEqual({ bookId: 77, bookRevision: 1 });
     expect(init.headers).toMatchObject({ access_token: 'current-token' });
     expect(updates).toHaveLength(3);
+  });
+
+  it('starts studying after the first word without counting unrequested words as failures', async () => {
+    const result = { sessionId: 'fixture-session', topicIds: [3, 1, 2], succeeded: 1, failed: 0, complete: false, readyToStudy: true };
+    vi.stubGlobal('fetch', vi.fn(async () => sse(
+      frame('selected', { topicIds: result.topicIds }) +
+      frame('word_ready', { word: readyWord }) +
+      frame('done', result),
+    )));
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).resolves.toEqual(result);
+  });
+
+  it('accepts an empty route without claiming that a study word is ready', async () => {
+    const result = { sessionId: null, topicIds: [], succeeded: 0, failed: 0, complete: true, readyToStudy: false };
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('selected', { topicIds: [] }) + frame('done', result))));
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).resolves.toEqual(result);
+  });
+
+  it('rejects preparation summaries with unreported failures, missing readiness or non-prefix words', async () => {
+    const result = { sessionId: 'fixture-session', topicIds: [1, 3], succeeded: 1, failed: 0, complete: false, readyToStudy: true };
+    for (const [topicIds, ending] of [
+      [[3, 1], { ...result, topicIds: [3, 1], failed: 1 }],
+      [[3, 1], { ...result, topicIds: [3, 1], readyToStudy: undefined }],
+      [[1, 3], result],
+    ] as const) {
+      vi.stubGlobal('fetch', vi.fn(async () => sse(
+        frame('selected', { topicIds }) + frame('word_ready', { word: readyWord }) + frame('done', ending),
+      )));
+      await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toThrow('准备结果格式异常');
+    }
+  });
+
+  it('loads one authenticated session word and validates terminal identity', async () => {
+    const command = { sessionId: 'study-session', bookRevision: 1, topicId: 3 };
+    const fetch = vi.fn(async () => sse(
+      frame('progress', { type: 'progress', stage: 'generating', completed: 0, total: 1 }) +
+      frame('word_ready', { word: readyWord }) + frame('done', { sessionId: command.sessionId, word: readyWord }),
+    ));
+    vi.stubGlobal('fetch', fetch);
+    const updates = vi.fn();
+    await expect(learningAgentService.prepareWord(command, new AbortController().signal, updates)).resolves.toEqual(readyWord);
+    const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe('/agent/profile/study-session/prepare-word');
+    expect(JSON.parse(String(init.body))).toEqual(command);
+    expect(init.headers).toMatchObject({ access_token: 'current-token' });
+    expect(updates.mock.calls.map(([event]) => event.type)).toEqual(['progress', 'word_ready']);
+  });
+
+  it('requires a terminal word result for the requested session and topic', async () => {
+    const command = { sessionId: 'study-session', bookRevision: 1, topicId: 3 };
+    for (const body of [
+      frame('word_ready', { word: readyWord }),
+      frame('done', { sessionId: 'another-session', word: readyWord }),
+      frame('done', { sessionId: command.sessionId, word: { ...readyWord, topicId: 1 } }),
+      frame('word_ready', { word: { ...readyWord, topicId: 1 } }),
+      frame('progress', { stage: 'generating', completed: 2, total: 1 }),
+    ]) {
+      vi.stubGlobal('fetch', vi.fn(async () => sse(body)));
+      await expect(learningAgentService.prepareWord(command, new AbortController().signal)).rejects.toThrow();
+    }
+  });
+
+  it('keeps login for per-word resource failures and handles a confirmed current-account 401', async () => {
+    const command = { sessionId: 'study-session', bookRevision: 1, topicId: 3 };
+    for (const code of [403, 409, 429, 502, 503]) {
+      vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code, message: '请重试当前单词' }))));
+      await expect(learningAgentService.prepareWord(command, new AbortController().signal)).rejects.toMatchObject({ code });
+    }
+    expect(auth.logout).not.toHaveBeenCalled();
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code: 401, message: '请重新登录' }))));
+    await expect(learningAgentService.prepareWord(command, new AbortController().signal)).rejects.toMatchObject({ code: 401 });
+    expect(auth.logout).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a single-word preload when the account changes and never logs out the new account', async () => {
+    const command = { sessionId: 'study-session', bookRevision: 1, topicId: 3 };
+    let cancelled = false;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ cancel() { cancelled = true; } }), { headers: { 'Content-Type': 'text/event-stream' } })));
+    const running = learningAgentService.prepareWord(command, new AbortController().signal);
+    const assertion = expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    await Promise.resolve();
+    auth.token = 'another-account';
+    accountSession.invalidate();
+    for (const listener of auth.listeners) listener(auth);
+    await assertion;
+    await accountSession.waitForRequests();
+    expect(cancelled).toBe(true);
+    expect(auth.logout).not.toHaveBeenCalled();
   });
 
   it('does not accept completion when disconnected or the summary contradicts received words', async () => {

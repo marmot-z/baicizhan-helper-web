@@ -35,6 +35,13 @@ export interface LearningPreparationResult {
   succeeded: number;
   failed: number;
   complete: boolean;
+  readyToStudy: boolean;
+}
+
+export interface LearningWordPreparationCommand {
+  sessionId: string;
+  bookRevision: number;
+  topicId: number;
 }
 
 export type LearningPreparationUpdate =

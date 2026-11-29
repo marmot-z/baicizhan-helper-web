@@ -1,6 +1,7 @@
 import { ApiError } from './api';
 import { learningAgentService } from './learningAgentService';
 import { draftKey, restoreStudyDraft } from './learningStudy';
+import type { PreparedLearningWord } from './learningPreparation';
 import type {
   GradeCommand,
   LearningStudySession,
@@ -11,6 +12,7 @@ import type {
 } from './learningStudy';
 
 export interface StudyViewState {
+  wordResources: Record<number, { status: 'loading' | 'ready' | 'error'; error?: string }>;
   listeningRound: number;
   listeningFeedback: { topicId: number; chinese: string } | null;
   spellingRound: number;
@@ -26,7 +28,7 @@ export interface StudyViewState {
   retryRequired: boolean;
 }
 type StudyApi = Pick<typeof learningAgentService, 'studyAction' | 'gradeTranslation' | 'getStudySession'> &
-  Partial<Pick<typeof learningAgentService, 'getOptionMeaning'>>;
+  Partial<Pick<typeof learningAgentService, 'getOptionMeaning' | 'prepareWord'>>;
 
 export class LearningStudyController {
   private view: StudyViewState;
@@ -37,6 +39,10 @@ export class LearningStudyController {
   private pendingSave: { command: StudyCommand; edits: number } | null = null;
   private pendingAction: StudyCommand | null = null;
   private disposed = false;
+  private readonly preparedWords = new Map<number, PreparedLearningWord>();
+  private readonly wordRequests = new Map<number, Promise<void>>();
+  private resourceWorkScheduled = false;
+  private resourceRecovery: Promise<void> | null = null;
   private readonly envelope: StudySessionEnvelope & { session: LearningStudySession };
   private readonly onChange: (view: StudyViewState) => void;
   private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -53,6 +59,7 @@ export class LearningStudyController {
     this.storage = storage;
     this.api = api;
     const session = envelope.session;
+    for (const word of session.words) this.preparedWords.set(word.topicId, word);
     let raw: string | null = null;
     try {
       raw = storage.getItem(draftKey(session));
@@ -61,6 +68,7 @@ export class LearningStudyController {
     }
     const draft = restoreStudyDraft(session, raw);
     this.view = {
+      wordResources: Object.fromEntries(session.words.map((word) => [word.topicId, { status: 'ready' as const }])),
       listeningRound: 0,
       listeningFeedback: null,
       spellingRound: 0,
@@ -79,6 +87,7 @@ export class LearningStudyController {
       this.timer = setTimeout(() => {
         void this.flush().catch(() => undefined);
       }, 1000);
+    this.scheduleResources();
   }
 
   snapshot(): StudyViewState {
@@ -87,8 +96,122 @@ export class LearningStudyController {
 
   private publish(patch: Partial<StudyViewState>): void {
     if (this.disposed) return;
+    if (patch.session) patch = { ...patch, session: this.mergeResources(patch.session) };
     this.view = { ...this.view, ...patch };
     this.onChange(this.view);
+    this.scheduleResources();
+  }
+
+  private mergeResources(incoming: LearningStudySession): LearningStudySession {
+    for (const word of incoming.words) {
+      if (!this.preparedWords.has(word.topicId)) this.preparedWords.set(word.topicId, word);
+    }
+    const session = incoming.revision < this.view.session.revision ? this.view.session : incoming;
+    const words: PreparedLearningWord[] = [];
+    for (const topicId of session.topicIds) {
+      // A waiting word is activated by the server, including its exercise state.
+      if (session.status === 'preparing' && words.length >= session.currentIndex) break;
+      const word = this.preparedWords.get(topicId);
+      if (!word) break;
+      words.push(word);
+    }
+    return { ...session, words };
+  }
+
+  private scheduleResources(): void {
+    if (this.disposed || this.resourceWorkScheduled || !this.api.prepareWord) return;
+    this.resourceWorkScheduled = true;
+    // Cancelled StrictMode setups must not send preparation requests.
+    void Promise.resolve().then(() => {
+      this.resourceWorkScheduled = false;
+      if (this.disposed || this.view.conflict) return;
+      const { session } = this.view;
+      if (session.status === 'completed') return;
+      const index = session.currentIndex + (session.status === 'learning' ? 1 : 0);
+      const topicId = session.topicIds[index];
+      if (topicId === undefined || this.view.wordResources[topicId]?.status === 'error') return;
+      void this.loadWord(topicId);
+    });
+  }
+
+  private setWordResource(topicId: number, state: StudyViewState['wordResources'][number]): void {
+    this.publish({ wordResources: { ...this.view.wordResources, [topicId]: state } });
+  }
+
+  private loadWord(topicId: number): Promise<void> {
+    const pending = this.wordRequests.get(topicId);
+    if (pending) return pending;
+    if (this.preparedWords.has(topicId)) return this.recoverWaitingWord();
+    if (!this.api.prepareWord || this.disposed) return Promise.resolve();
+    const command = { sessionId: this.view.session.id, bookRevision: this.envelope.bookRevision, topicId };
+    this.setWordResource(topicId, { status: 'loading' });
+    const request = this.api
+      .prepareWord(command, this.abort.signal)
+      .then((word) => {
+        if (this.disposed) return;
+        this.preparedWords.set(topicId, word);
+        this.publish({
+          session: this.view.session,
+          wordResources: { ...this.view.wordResources, [topicId]: { status: 'ready' } },
+        });
+      })
+      .catch((error: unknown) => {
+        if (!this.disposed) {
+          this.setWordResource(topicId, { status: 'error', error: error instanceof Error ? error.message : '学习资源加载失败，请重试' });
+        }
+      })
+      .finally(() => {
+        this.wordRequests.delete(topicId);
+        this.scheduleResources();
+      });
+    this.wordRequests.set(topicId, request);
+    return request;
+  }
+
+  private recoverWaitingWord(): Promise<void> {
+    if (this.resourceRecovery) return this.resourceRecovery;
+    const { session, busy, saving, dirty } = this.view;
+    if (session.status !== 'preparing' || busy || saving || dirty || this.pendingAction || this.pendingSave || this.disposed) {
+      return Promise.resolve();
+    }
+    const topicId = session.topicIds[session.currentIndex];
+    if (topicId === undefined || !this.preparedWords.has(topicId)) return Promise.resolve();
+    const recovery = this.api
+      .getStudySession(this.abort.signal)
+      .then((latest) => {
+        if (this.disposed) return;
+        if (latest.bookRevision !== this.envelope.bookRevision || latest.session?.id !== session.id) {
+          throw new Error('学习批次已变化，请重新加载进度');
+        }
+        if (latest.session.status === 'preparing' || latest.session.revision < session.revision) {
+          throw new Error('学习资源尚未就绪，请重试加载');
+        }
+        const restored = this.mergeResources(latest.session);
+        this.publish({
+          session: restored,
+          spelling: restored.spelling,
+          translations: restored.translations,
+          wordResources: { ...this.view.wordResources, [topicId]: { status: 'ready' } },
+        });
+      })
+      .catch((error: unknown) => {
+        if (!this.disposed) {
+          this.setWordResource(topicId, { status: 'error', error: error instanceof Error ? error.message : '学习进度恢复失败，请重试' });
+        }
+      })
+      .finally(() => {
+        this.resourceRecovery = null;
+      });
+    this.resourceRecovery = recovery;
+    return recovery;
+  }
+
+  async retryWord(): Promise<void> {
+    if (this.disposed || this.view.session.status !== 'preparing') return;
+    const topicId = this.view.session.topicIds[this.view.session.currentIndex];
+    if (topicId === undefined) return;
+    this.setWordResource(topicId, { status: 'loading' });
+    await this.loadWord(topicId);
   }
 
   private journal(): void {
@@ -119,7 +242,7 @@ export class LearningStudyController {
   }
 
   edit(patch: { spelling?: string; translations?: Record<string, string> }): void {
-    if (this.view.busy || this.view.conflict) return;
+    if (this.view.busy || this.view.conflict || this.view.session.status !== 'learning') return;
     this.edits++;
     this.publish({ ...patch, dirty: true });
     this.journal();
@@ -153,7 +276,7 @@ export class LearningStudyController {
           this.journal();
           this.publish({ saving: true });
           try {
-            const session = await this.api.studyAction(pending.command, this.abort.signal);
+            const session = this.mergeResources(await this.api.studyAction(pending.command, this.abort.signal));
             this.pendingSave = null;
             const dirty = this.edits !== pending.edits;
             this.publish({ session, dirty, error: '', saving: false, retryRequired: false });
@@ -189,14 +312,14 @@ export class LearningStudyController {
   }
 
   async act(payload: StudyActionPayload): Promise<void> {
-    if (this.view.busy || this.view.conflict) return;
+    if (this.view.busy || this.view.conflict || this.view.session.status !== 'learning') return;
     this.publish({ busy: true, error: '', retryRequired: false });
     try {
       await this.flush();
       const command = this.pendingAction ?? { ...this.context(), ...payload };
       this.pendingAction = command;
       const hinted = this.view.session.spellingHint;
-      const session = await this.api.studyAction(command, this.abort.signal);
+      const session = this.mergeResources(await this.api.studyAction(command, this.abort.signal));
       this.pendingAction = null;
       if (command.type === 'spell' && session.stage === 'spelling' && session.lastAnswer === 'incorrect') {
         this.publish({ session, spelling: command.answer, spellingFeedback: { hinted }, dirty: false });
@@ -249,14 +372,16 @@ export class LearningStudyController {
   }
 
   async grade(): Promise<void> {
-    if (this.view.busy || this.view.conflict) return;
+    if (this.view.busy || this.view.conflict || this.view.session.status !== 'learning') return;
     this.publish({ busy: true, error: '', retryRequired: false });
     let submitted = false;
     try {
       await this.flush();
       const command: GradeCommand = { ...this.context(), answers: this.view.translations };
       submitted = true;
-      const session = await this.api.gradeTranslation(command, this.abort.signal, (progress) => this.publish({ session: progress }));
+      const session = this.mergeResources(
+        await this.api.gradeTranslation(command, this.abort.signal, (progress) => this.publish({ session: progress }))
+      );
       this.publish({ session, translations: session.translations, spelling: session.spelling, dirty: false });
     } catch (error) {
       this.failure(error);

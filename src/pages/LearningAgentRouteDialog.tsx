@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { learningAgentService } from '../services/learningAgentService';
 import type { LearningAgentProfile, LearningRouteUpdate } from '../services/learningAgentService';
+import { limitLearningRouteSummary } from '../utils/learningRouteSummary';
 import styles from './LearningAgent.module.css';
 
 const stages = {
@@ -82,7 +83,7 @@ export default function LearningAgentRouteDialog({ profile, onSaved, onClose }: 
         {rationale && (
           <section className={styles.routeRationale}>
             <h3>规划依据{busy ? '（生成中）' : error ? '（尚未完成）' : ''}</h3>
-            <p>{rationale}</p>
+            <p>{limitLearningRouteSummary(rationale)}</p>
           </section>
         )}
         {done && <p className={styles.routeSaved}>已为全部 {progress.total.toLocaleString('zh-CN')} 个单词保存学习顺序。</p>}

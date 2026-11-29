@@ -13,6 +13,7 @@ import { ApiError } from './api';
 import { LearningStudyController } from './learningStudyController';
 import { draftKey, isStudySession, restoreStudyDraft } from './learningStudy';
 import type { LearningStudySession, StudyCommand } from './learningStudy';
+import type { LearningWordPreparationCommand, PreparedLearningWord } from './learningPreparation';
 
 function session(): LearningStudySession {
   return {
@@ -104,6 +105,185 @@ function fixture(initial = session()) {
 }
 
 afterEach(() => vi.useRealTimers());
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+function preparedWord(topicId: number): PreparedLearningWord {
+  const word = structuredClone(session().words[0]);
+  return { ...word, topicId, details: { ...word.details, topicId, topicKey: { ...word.details.topicKey, topic_id: topicId } } };
+}
+
+async function settleResources() {
+  for (let index = 0; index < 20; index++) await Promise.resolve();
+}
+
+describe('Agent study word preloading', () => {
+  it('preloads only the next word, once, without changing drafts or the action revision', async () => {
+    const initial = { ...session(), topicIds: [11, 22, 33] };
+    const f = fixture(initial);
+    const next = deferred<PreparedLearningWord>();
+    const api = { ...f.api, prepareWord: vi.fn<(command: LearningWordPreparationCommand, signal: AbortSignal) => Promise<PreparedLearningWord>>(() => next.promise) };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    await settleResources();
+    client.edit({ spelling: 'my unfinished answer' });
+    next.resolve(preparedWord(22));
+    await settleResources();
+    expect(api.prepareWord).toHaveBeenCalledExactlyOnceWith({ sessionId: initial.id, bookRevision: 1, topicId: 22 }, expect.any(AbortSignal));
+    expect(client.snapshot()).toMatchObject({ spelling: 'my unfinished answer', dirty: true, session: { revision: 3 } });
+    expect(client.snapshot().session.words.map((word) => word.topicId)).toEqual([11, 22]);
+    await client.flush();
+    expect(f.api.studyAction.mock.calls[0]?.[0].expectedRevision).toBe(3);
+    expect(client.snapshot().session.words.map((word) => word.topicId)).toEqual([11, 22]);
+    expect(api.prepareWord).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it('reuses an unfinished preload when advancing, then restores the waiting word and preloads its successor', async () => {
+    const initial = { ...session(), stage: 'listening' as const, topicIds: [11, 22, 33] };
+    const f = fixture(initial);
+    const next = deferred<PreparedLearningWord>();
+    const third = deferred<PreparedLearningWord>();
+    const api = { ...f.api, prepareWord: vi.fn((command: LearningWordPreparationCommand) => command.topicId === 22 ? next.promise : third.promise) };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    await settleResources();
+    const waiting = { ...initial, currentIndex: 1, status: 'preparing' as const, stage: 'basic' as const, revision: 4 };
+    f.api.studyAction.mockResolvedValueOnce(waiting);
+    await client.act({ type: 'skip', reason: 'missing_resource' });
+    expect(client.snapshot()).toMatchObject({ session: { status: 'preparing', currentIndex: 1 }, wordResources: { 22: { status: 'loading' } } });
+    expect(api.prepareWord).toHaveBeenCalledOnce();
+    f.api.getStudySession.mockResolvedValueOnce({ bookRevision: 1, session: { ...waiting, status: 'learning', words: [preparedWord(11), preparedWord(22)], revision: 5 } });
+    next.resolve(preparedWord(22));
+    await settleResources();
+    expect(client.snapshot().session).toMatchObject({ status: 'learning', currentIndex: 1, revision: 5 });
+    expect(api.prepareWord.mock.calls.map(([command]) => command.topicId)).toEqual([22, 33]);
+    expect(f.api.studyAction).toHaveBeenCalledOnce();
+    client.dispose();
+    third.resolve(preparedWord(33));
+  });
+
+  it('keeps preload errors separate from current learning and retries only the failed word on arrival', async () => {
+    const initial = { ...session(), stage: 'listening' as const, topicIds: [11, 22] };
+    const f = fixture(initial);
+    const api = { ...f.api, prepareWord: vi.fn().mockRejectedValueOnce(new Error('AI unavailable')).mockResolvedValueOnce(preparedWord(22)) };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    await settleResources();
+    expect(client.snapshot()).toMatchObject({ error: '', retryRequired: false, wordResources: { 22: { status: 'error', error: 'AI unavailable' } } });
+    const waiting = { ...initial, currentIndex: 1, status: 'preparing' as const, stage: 'basic' as const, revision: 4 };
+    f.api.studyAction.mockResolvedValueOnce(waiting);
+    await client.act({ type: 'skip', reason: 'missing_resource' });
+    await settleResources();
+    expect(api.prepareWord).toHaveBeenCalledOnce();
+    f.api.getStudySession.mockResolvedValueOnce({ bookRevision: 1, session: { ...waiting, status: 'learning', words: [preparedWord(11), preparedWord(22)], revision: 5 } });
+    await client.retryWord();
+    await settleResources();
+    expect(client.snapshot().session.status).toBe('learning');
+    expect(api.prepareWord.mock.calls.map(([command]) => command.topicId)).toEqual([22, 22]);
+    client.dispose();
+  });
+
+  it('retains prefetched words when grading returns an earlier resource snapshot', async () => {
+    const initial = { ...session(), stage: 'translation' as const, topicIds: [11, 22], translations: { u1: 'My translation.' } };
+    const f = fixture(initial);
+    const next = deferred<PreparedLearningWord>();
+    const grading = deferred<LearningStudySession>();
+    const api = { ...f.api, prepareWord: vi.fn<(command: LearningWordPreparationCommand, signal: AbortSignal) => Promise<PreparedLearningWord>>(() => next.promise), gradeTranslation: vi.fn(() => grading.promise) };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    const submitting = client.grade();
+    await settleResources();
+    next.resolve(preparedWord(22));
+    await settleResources();
+    expect(client.snapshot().session.revision).toBe(3);
+    grading.resolve({ ...initial, revision: 5, stage: 'feedback' });
+    await submitting;
+    expect(client.snapshot()).toMatchObject({ translations: { u1: 'My translation.' }, conflict: false, session: { stage: 'feedback', revision: 5 } });
+    expect(client.snapshot().session.words.map((word) => word.topicId)).toEqual([11, 22]);
+    expect(api.prepareWord).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it('recovers a replayed waiting action after its response was lost and the next word became ready', async () => {
+    const initial = { ...session(), stage: 'listening' as const, topicIds: [11, 22] };
+    const f = fixture(initial);
+    const next = deferred<PreparedLearningWord>();
+    const api = { ...f.api, prepareWord: vi.fn(() => next.promise) };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    f.api.studyAction.mockRejectedValueOnce(new Error('response lost'));
+    await client.act({ type: 'skip', reason: 'missing_resource' });
+    next.resolve(preparedWord(22));
+    await settleResources();
+    const waiting = { ...initial, currentIndex: 1, status: 'preparing' as const, stage: 'basic' as const, revision: 4 };
+    f.api.studyAction.mockResolvedValueOnce(waiting);
+    f.api.getStudySession.mockResolvedValueOnce({ bookRevision: 1, session: { ...waiting, status: 'learning', words: [preparedWord(11), preparedWord(22)], revision: 5 } });
+    await client.retry();
+    await settleResources();
+    expect(f.api.studyAction.mock.calls[1]?.[0]).toEqual(f.api.studyAction.mock.calls[0]?.[0]);
+    expect(client.snapshot()).toMatchObject({ session: { status: 'learning', currentIndex: 1, revision: 5 }, retryRequired: false });
+    expect(api.prepareWord).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it('continues fully prepared legacy batches immediately and stops preloading at completion', async () => {
+    const initial = { ...session(), stage: 'listening' as const, topicIds: [11, 22], words: [preparedWord(11), preparedWord(22)] };
+    const f = fixture(initial);
+    const api = { ...f.api, prepareWord: vi.fn() };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    await settleResources();
+    f.api.studyAction.mockResolvedValueOnce({ ...initial, currentIndex: 1, revision: 4 });
+    await client.act({ type: 'skip', reason: 'missing_resource' });
+    await settleResources();
+    expect(client.snapshot().session.status).toBe('learning');
+    expect(f.api.getStudySession).not.toHaveBeenCalled();
+    f.api.studyAction.mockResolvedValueOnce({ ...initial, currentIndex: 2, revision: 5, status: 'completed', stage: 'completed' });
+    await client.act({ type: 'skip', reason: 'missing_resource' });
+    await settleResources();
+    expect(client.snapshot().session.status).toBe('completed');
+    expect(api.prepareWord).not.toHaveBeenCalled();
+    client.dispose();
+  });
+
+  it('restores a waiting batch after refresh and retries recovery without regenerating ready content', async () => {
+    const initial = { ...session(), status: 'preparing' as const, stage: 'basic' as const, currentIndex: 1, topicIds: [11, 22] };
+    const f = fixture(initial);
+    const api = { ...f.api, prepareWord: vi.fn().mockResolvedValue(preparedWord(22)) };
+    f.api.getStudySession.mockRejectedValueOnce(new Error('offline'));
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    await settleResources();
+    expect(client.snapshot().wordResources[22]).toEqual({ status: 'error', error: 'offline' });
+    f.api.getStudySession.mockResolvedValueOnce({ bookRevision: 1, session: { ...initial, status: 'learning', words: [preparedWord(11), preparedWord(22)], revision: 4 } });
+    await client.retryWord();
+    await settleResources();
+    expect(client.snapshot().session).toMatchObject({ status: 'learning', revision: 4 });
+    expect(api.prepareWord).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it('does not request or publish resources after disposal, including cancelled StrictMode setup', async () => {
+    const initial = { ...session(), topicIds: [11, 22] };
+    const f = fixture(initial);
+    const next = deferred<PreparedLearningWord>();
+    const api = { ...f.api, prepareWord: vi.fn<(command: LearningWordPreparationCommand, signal: AbortSignal) => Promise<PreparedLearningWord>>(() => next.promise) };
+    const cancelled = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    cancelled.dispose();
+    await settleResources();
+    expect(api.prepareWord).not.toHaveBeenCalled();
+    const onChange = vi.fn();
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, onChange, f.storage, api);
+    await settleResources();
+    const signal = api.prepareWord.mock.calls[0]?.[1];
+    client.dispose();
+    const calls = onChange.mock.calls.length;
+    next.resolve(preparedWord(22));
+    await settleResources();
+    expect(signal?.aborted).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(calls);
+    expect(client.snapshot().session.words).toHaveLength(1);
+  });
+});
 
 describe('Agent study drafts and request ordering', () => {
   it('keeps the wrong listening choice and meaning for two seconds, then resets for a new audio round', async () => {

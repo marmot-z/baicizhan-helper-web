@@ -129,6 +129,9 @@ function StudyPage() {
   const preference = useSettingsStore((state) => state.pronunciationPreference);
   const session = view?.session;
   const word = session?.words[session.currentIndex];
+  const currentTopicId = session?.topicIds[session.currentIndex];
+  const wordResource = currentTopicId === undefined ? undefined : view?.wordResources[currentTopicId];
+  const waitingForWord = session?.status !== 'completed' && (session?.status === 'preparing' || !word);
   const exerciseAudio =
     session?.stage === 'spelling' && word
       ? (resolvePreferredAudio(word.details.audioUk, word.details.audioUs, preference) ?? '')
@@ -138,7 +141,7 @@ function StudyPage() {
   const step = `${session?.id}:${session?.currentIndex}:${session?.stage}`;
   const audio = useExerciseAudio(exerciseAudio, `${step}:${view?.spellingRound ?? 0}:${view?.listeningRound ?? 0}`);
   const firstSentence = word?.details.sentences[0];
-  const isBasic = session?.stage === 'basic';
+  const isBasic = session?.status === 'learning' && session.stage === 'basic';
   const lessonAudio = useLessonAudio(
     step,
     isBasic ? (word?.details.audioUk ?? '') : '',
@@ -317,11 +320,31 @@ function StudyPage() {
               </div>
             </div>
           )}
-          {session.status === 'preparing' ? (
-            <section className={styles.card}>
-              <h2>这批单词还在准备中</h2>
-              <p>返回首页继续准备，完成后即可开始。</p>
-              <button onClick={() => navigate('/page/learning-agent')}>返回继续准备</button>
+          {waitingForWord ? (
+            <section className={`${styles.card} ${styles.resourceLoading}`} aria-busy={wordResource?.status !== 'error'}>
+              <span className={styles.badge}>第 {session.currentIndex + 1} 词</span>
+              {wordResource?.status === 'error' ? (
+                <>
+                  <h2>学习资源加载失败</h2>
+                  <p role="alert">{wordResource.error || '当前词的学习资源暂时无法加载，请重试。'}</p>
+                  <button
+                    type="button"
+                    className={styles.primary}
+                    disabled={view.busy}
+                    onClick={() => {
+                      void controller.current?.retryWord();
+                    }}
+                  >
+                    重试加载
+                  </button>
+                </>
+              ) : (
+                <div role="status">
+                  <span className={styles.loadingSpinner} aria-hidden="true" />
+                  <h2>正在加载学习资源…</h2>
+                  <p className={styles.muted}>正在准备单词资料和 AI 学习内容，请稍候。</p>
+                </div>
+              )}
             </section>
           ) : session.status === 'completed' ? (
             <section className={`${styles.card} ${styles.summary}`}>

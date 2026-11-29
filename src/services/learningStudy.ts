@@ -128,12 +128,21 @@ export function isStudySession(value: unknown): value is LearningStudySession {
     return false;
   const topicIds = value.topicIds;
   if (
-    value.status !== 'preparing' &&
-    (value.words.length !== topicIds.length || value.words.some((word, index) => word.topicId !== topicIds[index]))
+    value.words.length > topicIds.length ||
+    value.words.some((word, index) => word.topicId !== topicIds[index])
   )
     return false;
-  if (value.status === 'learning' && Number(value.currentIndex) >= topicIds.length) return false;
-  if (value.status === 'completed' && (value.currentIndex !== topicIds.length || value.stage !== 'completed')) return false;
+  if (value.status === 'learning' && (Number(value.currentIndex) >= value.words.length || value.stage === 'completed')) return false;
+  if (
+    value.status === 'preparing' &&
+    (Number(value.currentIndex) !== value.words.length || Number(value.currentIndex) >= topicIds.length || value.stage !== 'basic')
+  )
+    return false;
+  if (
+    value.status === 'completed' &&
+    (value.currentIndex !== topicIds.length || value.words.length !== topicIds.length || value.stage !== 'completed')
+  )
+    return false;
   return true;
 }
 

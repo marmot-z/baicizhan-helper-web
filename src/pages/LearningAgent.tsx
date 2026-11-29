@@ -7,6 +7,7 @@ import { accountSession } from '../services/accountSession';
 import { learningAgentService } from '../services/learningAgentService';
 import type { LearningAgentProfile } from '../services/learningAgentService';
 import { useAuthStore } from '../stores/authStore';
+import { limitLearningRouteSummary } from '../utils/learningRouteSummary';
 import LearningAgentBookPicker from './LearningAgentBookPicker';
 import LearningAgentRouteDialog from './LearningAgentRouteDialog';
 import LearningAgentPreparationDialog from './LearningAgentPreparationDialog';
@@ -167,7 +168,7 @@ function LearningAgentPage() {
 
           <section className={styles.detailSection}>
             <h3>学习路线概要</h3>
-            {profile?.learningRoute && <p>{profile.learningRoute}</p>}
+            {profile?.learningRoute && <p>{limitLearningRouteSummary(profile.learningRoute)}</p>}
             {profile && !profile.learningRoute && (
               <button ref={routeAction} className={styles.secondaryAction} type="button" aria-haspopup="dialog" onClick={() => setRouteOpen(true)}>
                 生成学习路线
