@@ -2,6 +2,7 @@
   box-sizing: border-box;
   --surface: #fff;
   --answer-correct: #26805c;
+  --answer-warning: #a66b00;
   --answer-incorrect: #cb4646;
   --text: #172439;
   --muted: #617087;
@@ -16,6 +17,7 @@
   box-sizing: border-box;
   --surface: #141e2f;
   --answer-correct: #6dc99d;
+  --answer-warning: #e9b44c;
   --answer-incorrect: #f09292;
   --text: #eef3fb;
   --muted: #a9b8cb;
@@ -580,9 +582,6 @@
 .translationExercise {
   padding: 28px 0 34px;
 }
-.translationExercise + .translationExercise {
-  border-top: 1px solid var(--border);
-}
 .translationPrompt {
   display: flex;
   justify-content: center;
@@ -650,6 +649,11 @@
   border-radius: 0;
   text-align: center;
 }
+.spellingInput::placeholder,
+.translationAnswer textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 .page .translationAnswer textarea:focus-visible {
   outline: none;
   border-bottom-color: #4388ec;
@@ -707,8 +711,11 @@
   padding-top: 14px;
   color: var(--answer-incorrect);
 }
-.translationResultIcon[data-correct='true'] {
+.translationResultIcon[data-result='correct'] {
   color: var(--answer-correct);
+}
+.translationResultIcon[data-result='warning'] {
+  color: var(--answer-warning);
 }
 .page .translationAnswer[data-result='correct'] textarea {
   border-bottom-color: var(--answer-correct);
@@ -718,42 +725,18 @@
   border-bottom-color: var(--answer-incorrect);
   box-shadow: 0 1px 0 var(--answer-incorrect);
 }
+.page .translationAnswer[data-result='warning'] textarea {
+  border-bottom-color: var(--answer-warning);
+  box-shadow: 0 1px 0 var(--answer-warning);
+}
 .translationReview {
   max-width: 600px;
   margin: 14px auto 0;
   font-size: 0.875rem;
-}
-.translationReview summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  list-style: none;
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 0.8rem;
-  padding: 4px 8px;
-  border-radius: 4px;
-}
-.translationReview summary::-webkit-details-marker {
-  display: none;
-}
-.translationReview summary:focus-visible {
-  outline: 2px solid #69a6fb;
-  outline-offset: 2px;
-}
-.translationReview summary svg {
-  font-size: 0.65rem;
-  transition: transform 0.15s;
-}
-.translationReview[open] summary svg {
-  transform: rotate(180deg);
-}
-.translationReviewBody {
-  margin: 12px auto 0;
   text-align: left;
   padding: 0 12px;
 }
-.translationReviewBody p {
+.translationReview p {
   margin: 8px 0;
   color: var(--muted);
 }
@@ -761,8 +744,11 @@
   font-size: 0.8rem;
   color: var(--answer-incorrect);
 }
-.translationGradeLabel[data-correct='true'] {
+.translationGradeLabel[data-result='correct'] {
   color: var(--answer-correct);
+}
+.translationGradeLabel[data-result='warning'] {
+  color: var(--answer-warning);
 }
 .translationReference {
   display: flex;
@@ -856,17 +842,20 @@
   margin: 8px auto 24px;
 }
 .collocationExample {
+  box-sizing: border-box;
   max-width: 560px;
   margin: 24px auto 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--soft);
+  text-align: center;
 }
 .card .collocationExample p {
   margin: 0;
   line-height: 1.6;
 }
 .card .collocationExample p[lang='en'] {
-  font-size: 1.05rem;
+  font-size: 1rem;
 }
 .card .collocationExample p + p {
   margin-top: 8px;
@@ -902,6 +891,9 @@
 @media (max-width: 520px) {
   .collocationReader {
     padding-inline: 30px;
+  }
+  .collocationExample {
+    padding: 16px;
   }
   .page .collocationArrow {
     width: 26px;

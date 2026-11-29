@@ -8,7 +8,7 @@ import {
   faCircleExclamation,
   faCircleCheck,
   faCircleXmark,
-  faChevronDown,
+  faTriangleExclamation,
   faLightbulb,
   faVolumeHigh,
   faArrowRightFromBracket,
@@ -23,6 +23,13 @@ import { accountSession } from '../services/accountSession';
 import { useAuthStore } from '../stores/authStore';
 import { resolvePreferredAudio, useSettingsStore } from '../stores/settingsStore';
 import styles from './LearningAgentStudy.module.css';
+
+const translationGradePresentation = {
+  perfect: { tone: 'correct', icon: faCircleCheck },
+  acceptable: { tone: 'correct', icon: faCircleCheck },
+  pattern_only: { tone: 'warning', icon: faTriangleExclamation },
+  incorrect: { tone: 'incorrect', icon: faCircleXmark },
+} as const;
 
 function useExerciseAudio(url: string, step: string) {
   const player = useRef<HTMLAudioElement | null>(null);
@@ -470,7 +477,7 @@ function StudyPage() {
                         {collocation.phrase}
                       </h2>
                       <p className={styles.collocationExplanation}>{collocation.chinese}</p>
-                      <article className={styles.collocationExample}>
+                      <article className={styles.collocationExample} aria-label="例句">
                         <p lang="en">{collocation.exampleEn}</p>
                         <p className={styles.muted}>{collocation.exampleCn}</p>
                       </article>
@@ -580,6 +587,7 @@ function StudyPage() {
                               className={styles.spellingInput}
                               lang="en"
                               aria-label="完整单词"
+                              placeholder="拼写单词"
                               autoComplete="off"
                               autoCorrect="off"
                               autoCapitalize="none"
@@ -648,7 +656,7 @@ function StudyPage() {
                   >
                     {word.aiContent.exercises.map((exercise, index) => {
                       const grade = feedback ? session.grades.find((item) => item.collocationId === exercise.collocationId) : undefined;
-                      const correct = grade && ['perfect', 'acceptable'].includes(grade.grade);
+                      const presentation = grade ? translationGradePresentation[grade.grade] : undefined;
                       const missing = showTranslationValidation && missingTranslations.includes(index);
                       const hintShown = session.translationHints.includes(exercise.collocationId);
                       return (
@@ -677,7 +685,7 @@ function StudyPage() {
                             <div
                               className={styles.translationAnswer}
                               data-invalid={missing || undefined}
-                              data-result={grade ? (correct ? 'correct' : 'incorrect') : undefined}
+                              data-result={presentation?.tone}
                             >
                               <span className={styles.answerMeasure} aria-hidden="true">
                                 {(view.translations[exercise.collocationId] ?? '') + ' '}
@@ -686,6 +694,7 @@ function StudyPage() {
                                 id={`translation-answer-${index}`}
                                 data-translation-index={index}
                                 aria-label={`第 ${index + 1} 题英文翻译`}
+                                placeholder="请翻译成英文"
                                 aria-invalid={missing || undefined}
                                 aria-describedby={
                                   [hintShown ? `translation-hint-${index}` : '', missing ? `translation-error-${index}` : '']
@@ -706,14 +715,14 @@ function StudyPage() {
                                 onBlur={flush}
                               />
                             </div>
-                            {grade && (
+                            {grade && presentation && (
                               <span
                                 className={styles.translationResultIcon}
-                                data-correct={correct}
+                                data-result={presentation.tone}
                                 role="img"
                                 aria-label={gradeLabels[grade.grade]}
                               >
-                                <FontAwesomeIcon icon={correct ? faCircleCheck : faCircleXmark} aria-hidden="true" />
+                                <FontAwesomeIcon icon={presentation.icon} aria-hidden="true" />
                               </span>
                             )}
                           </div>
@@ -723,21 +732,16 @@ function StudyPage() {
                             </p>
                           )}
                           {grade && (
-                            <details className={styles.translationReview} open={!correct}>
-                              <summary>
-                                查看批语 <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" />
-                              </summary>
-                              <div className={styles.translationReviewBody}>
-                                <span className={styles.translationGradeLabel} data-correct={correct}>
-                                  {gradeLabels[grade.grade]}
-                                </span>
-                                <p>{grade.feedback}</p>
-                                <p className={styles.translationReference}>
-                                  <span>参考译文</span>
-                                  <span lang="en">{exercise.referenceEn}</span>
-                                </p>
-                              </div>
-                            </details>
+                            <div className={styles.translationReview}>
+                              <span className={styles.translationGradeLabel} data-result={presentation?.tone}>
+                                {gradeLabels[grade.grade]}
+                              </span>
+                              <p>{grade.feedback}</p>
+                              <p className={styles.translationReference}>
+                                <span>参考译文: </span>
+                                <span lang="en">{exercise.referenceEn}</span>
+                              </p>
+                            </div>
                           )}
                         </article>
                       );
