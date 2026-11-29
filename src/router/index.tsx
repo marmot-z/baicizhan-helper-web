@@ -1,3 +1,4 @@
+import LearningAgentStudy from '../pages/LearningAgentStudy';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { ROUTES } from '../constants';
 import {
@@ -29,6 +30,7 @@ import MainLayout from '../layouts/MainLayout';
 
 // 路由配置
 export const router = createBrowserRouter([
+  { path: '/page/learning-agent/study', element: <ProtectedRoute><LearningAgentStudy /></ProtectedRoute> },
   {
     path: ROUTES.HOME,
     element: <Home />,

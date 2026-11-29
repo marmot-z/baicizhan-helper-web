@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { faPencil } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -8,6 +9,7 @@ import type { LearningAgentProfile } from '../services/learningAgentService';
 import { useAuthStore } from '../stores/authStore';
 import LearningAgentBookPicker from './LearningAgentBookPicker';
 import LearningAgentRouteDialog from './LearningAgentRouteDialog';
+import LearningAgentPreparationDialog from './LearningAgentPreparationDialog';
 import styles from './LearningAgent.module.css';
 
 const planFields = [
@@ -21,15 +23,21 @@ export default function LearningAgent() {
 }
 
 function LearningAgentPage() {
+  const navigate = useNavigate();
+  const enterStudy = useCallback(() => navigate('/page/learning-agent/study'), [navigate]);
   const [profile, setProfile] = useState<LearningAgentProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [routeOpen, setRouteOpen] = useState(false);
+  const [preparationOpen, setPreparationOpen] = useState(false);
+  const startAction = useRef<HTMLButtonElement>(null);
   const routeAction = useRef<HTMLButtonElement>(null);
   const bookAction = useRef<HTMLButtonElement>(null);
-  const [plan, setPlan] = useState({ dailyNew: 10, dailyReview: 5 });
+  const plan = { dailyNew: profile?.dailyNew ?? 10, dailyReview: profile?.dailyReview ?? 5 };
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planError, setPlanError] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const book = profile?.book;
@@ -71,14 +79,23 @@ function LearningAgentPage() {
     editButton.current?.focus();
   }
 
-  function savePlan(event: FormEvent<HTMLFormElement>) {
+  async function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (savingPlan) return;
     const fields = new FormData(event.currentTarget);
-    setPlan({
-      dailyNew: Number(fields.get('dailyNew')),
-      dailyReview: Number(fields.get('dailyReview')),
-    });
-    closePlanEditor();
+    setSavingPlan(true);
+    setPlanError('');
+    try {
+      setProfile(await learningAgentService.savePlan({
+        dailyNew: Number(fields.get('dailyNew')),
+        dailyReview: Number(fields.get('dailyReview')),
+      }));
+      closePlanEditor();
+    } catch (error) {
+      setPlanError(error instanceof Error ? error.message : '学习计划保存失败，请重试');
+    } finally {
+      setSavingPlan(false);
+    }
   }
 
   return (
@@ -115,10 +132,10 @@ function LearningAgentPage() {
                 <div className={styles.progress}>
                   <label htmlFor="learning-agent-progress">已学单词</label>
                   <div className={styles.progressCount}>
-                    <strong>0</strong>
+                    <strong>{profile.learnedCount ?? 0}</strong>
                     <span> / {book.total_words_count.toLocaleString('zh-CN')} 词</span>
                   </div>
-                  <progress id="learning-agent-progress" value={0} max={Math.max(1, book.total_words_count)} />
+                  <progress id="learning-agent-progress" value={profile.learnedCount ?? 0} max={Math.max(1, book.total_words_count)} />
                 </div>
               )}
             </>
@@ -169,6 +186,7 @@ function LearningAgentPage() {
                 aria-label="修改每日学习计划"
                 aria-expanded={isEditing}
                 aria-controls="learning-agent-plan"
+                disabled={!profile || savingPlan}
                 onClick={() => setIsEditing(!isEditing)}
               >
                 <FontAwesomeIcon icon={faPencil} aria-hidden="true" />
@@ -187,18 +205,20 @@ function LearningAgentPage() {
                           type="number"
                           name={name}
                           min={0}
-                          max={book?.total_words_count ?? Number.MAX_SAFE_INTEGER}
+                          max={Number.MAX_SAFE_INTEGER}
                           step={1}
                           required
                           defaultValue={plan[name]}
                           autoFocus={name === 'dailyNew'}
+                          disabled={savingPlan}
                         />
                       </label>
                     ))}
                   </div>
+                  {planError && <p className={styles.pickerError} role="alert">{planError}</p>}
                   <div className={styles.planActions}>
-                    <button type="button" onClick={closePlanEditor}>取消</button>
-                    <button className={styles.savePlan} type="submit">保存</button>
+                    <button type="button" disabled={savingPlan} onClick={closePlanEditor}>取消</button>
+                    <button className={styles.savePlan} type="submit" disabled={savingPlan}>{savingPlan ? '保存中…' : '保存'}</button>
                   </div>
                 </form>
               ) : (
@@ -217,8 +237,10 @@ function LearningAgentPage() {
       </div>
 
       <div className={styles.actions}>
-        <button className={styles.startButton} data-empty={!profile || undefined} type="button" disabled>
-          开始学习
+        <button ref={startAction} className={styles.startButton} type="button"
+          disabled={(!profile?.studySession && (!profile?.wordOrder?.length || plan.dailyNew === 0)) || isEditing || savingPlan}
+          onClick={() => profile?.studySession?.status === 'learning' ? enterStudy() : setPreparationOpen(true)}>
+          {profile?.studySession ? '继续学习' : '开始学习'}
         </button>
       </div>
 
@@ -229,7 +251,7 @@ function LearningAgentPage() {
           onSelected={(updatedProfile) => {
             setProfile(updatedProfile);
             closeBookPicker();
-            setRouteOpen(true);
+            if (!updatedProfile.studySession) setRouteOpen(true);
           }}
         />
       )}
@@ -242,6 +264,12 @@ function LearningAgentPage() {
             window.requestAnimationFrame(() => (routeAction.current ?? bookAction.current)?.focus());
           }}
         />
+      )}
+      {preparationOpen && profile && (
+        <LearningAgentPreparationDialog profile={profile} onReady={enterStudy} onClose={() => {
+          setPreparationOpen(false);
+          window.requestAnimationFrame(() => startAction.current?.focus());
+        }} />
       )}
     </section>
   );

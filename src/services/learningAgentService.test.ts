@@ -17,10 +17,29 @@ vi.mock('react-hot-toast', () => ({ default: { error: vi.fn() } }));
 
 import { learningAgentService } from './learningAgentService';
 import { accountSession } from './accountSession';
+import { ApiService } from './api';
 
 const profile = { bookId: 77, bookRevision: 1, learningRoute: '基础优先', wordOrder: [3, 1, 2], bookIntroduction: '简介', book: null };
 const frame = (type: string, data: unknown) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 const sse = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+const readyWord = {
+  topicId: 3,
+  details: {
+    version: 2, topicKey: { topic_id: 3, word_level_id: 99, tag_id: 1 }, topicId: 3, word: 'avoid',
+    accentUs: '', accentUk: '', audioUs: '', audioUk: '', meanings: [], sentences: [], phrases: [], variants: [], optionTopicIds: [], options: [], unavailableOptionIds: [], optionsReady: true,
+  },
+  aiContent: {
+    commonMeanings: [{ partOfSpeech: 'v.', chinese: '避免' }],
+    collocations: [{ collocationId: 'u1', phrase: 'avoid doing', chinese: '接动名词', exampleEn: 'I avoid driving.', exampleCn: '我避免开车。' }],
+    exercises: [{ collocationId: 'u1', chinese: '她避免开车。', referenceEn: 'She avoids driving.', hint: '主谓一致' }],
+  },
+};
+
+const studySnapshot = {
+  id: 'study-session', userId: 1, bookId: 77, revision: 2, status: 'learning', topicIds: [3], words: [readyWord], currentIndex: 0,
+  stage: 'translation', collocationIndex: 1, spelling: '', translations: { u1: 'She skips coffee.' }, spellingHint: false,
+  translationHints: [], spellingMask: '_vo_d', grades: [], grading: false, lastAnswer: null, listening: null, skips: [],
+};
 
 describe('learning route streaming service', () => {
   beforeEach(() => {
@@ -29,7 +48,7 @@ describe('learning route streaming service', () => {
     auth.token = 'current-token'; auth.isSwitchingAccount = false; auth.listeners.clear(); auth.logout.mockReset();
     vi.stubGlobal('window', { location: { href: '/page/learning-agent' } });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('sends authenticated selection identity and accepts only the saved terminal profile', async () => {
     const fetch = vi.fn(async () => sse(
@@ -104,4 +123,86 @@ describe('learning route streaming service', () => {
     await expect(learningAgentService.planRoute(profile, controller.signal, () => undefined)).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it('persists both plan quantities through the account-aware API', async () => {
+    const saved = { ...profile, dailyNew: 12, dailyReview: 0 };
+    const put = vi.spyOn(ApiService, 'put').mockResolvedValue({ code: 200, success: true, data: saved });
+    await expect(learningAgentService.savePlan({ dailyNew: 12, dailyReview: 0 })).resolves.toEqual(saved);
+    expect(put).toHaveBeenCalledWith('/agent/profile/plan', { dailyNew: 12, dailyReview: 0 }, { baseURL: '/' });
+  });
+
+  it('prepares the server selection with per-word progress and a validated partial summary', async () => {
+    const result = { sessionId: 'fixture-session', topicIds: [3, 1], succeeded: 1, failed: 1, complete: false };
+    const fetch = vi.fn(async () => sse(
+      frame('selected', { type: 'selected', topicIds: [3, 1] }) +
+      frame('word_ready', { type: 'word_ready', word: readyWord }) +
+      frame('word_error', { type: 'word_error', topicId: 1, message: '请重试' }) +
+      frame('done', { type: 'done', ...result }),
+    ));
+    vi.stubGlobal('fetch', fetch);
+    const updates: unknown[] = [];
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, (event) => updates.push(event))).resolves.toEqual(result);
+    const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe('/agent/profile/prepare-words');
+    expect(JSON.parse(String(init.body))).toEqual({ bookId: 77, bookRevision: 1 });
+    expect(init.headers).toMatchObject({ access_token: 'current-token' });
+    expect(updates).toHaveLength(3);
+  });
+
+  it('does not accept completion when disconnected or the summary contradicts received words', async () => {
+    for (const ending of ['', frame('done', { topicIds: [3], succeeded: 1, failed: 0, complete: true })]) {
+      vi.stubGlobal('fetch', vi.fn(async () => sse(frame('selected', { topicIds: [3] }) + ending)));
+      await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toThrow();
+    }
+    expect(auth.logout).not.toHaveBeenCalled();
+  });
+
+  it('retains login for preparation business failures and logs out only for current-session 401', async () => {
+    for (const code of [403, 502, 503]) {
+      vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code, message: '稍后重试' }))));
+      await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code });
+    }
+    expect(auth.logout).not.toHaveBeenCalled();
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code: 401, message: '请重新登录' }))));
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code: 401 });
+    expect(auth.logout).toHaveBeenCalledOnce();
+  });
+
+  it('aborts preparation on account change and releases the tracked stream', async () => {
+    let cancelled = false;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ cancel() { cancelled = true; } }), { headers: { 'Content-Type': 'text/event-stream' } })));
+    const running = learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined);
+    const assertion = expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    await Promise.resolve();
+    auth.token = 'another-account';
+    accountSession.invalidate();
+    for (const listener of auth.listeners) listener(auth);
+    await assertion;
+    await accountSession.waitForRequests();
+    expect(cancelled).toBe(true);
+    expect(auth.logout).not.toHaveBeenCalled();
+  });
+  it('sends all translation answers through the account-aware grading stream and validates feedback identity', async () => {
+    const command = { sessionId: 'study-session', actionId: 'grade-1', expectedRevision: 2, bookRevision: 1, answers: { u1: 'She skips coffee.' } };
+    const feedback = { ...studySnapshot, revision: 4, stage: 'feedback', grades: [{ collocationId: 'u1', grade: 'perfect', feedback: '表达自然', suggestedEn: 'She skips coffee.' }] };
+    const fetch = vi.fn(async () => sse(frame('progress', { session: { ...studySnapshot, grading: true, revision: 3 } }) + frame('done', { session: feedback })));
+    vi.stubGlobal('fetch', fetch);
+    const progress = vi.fn();
+    await expect(learningAgentService.gradeTranslation(command, new AbortController().signal, progress)).resolves.toEqual(feedback);
+    expect(progress).toHaveBeenCalledOnce();
+    const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe('/agent/profile/study-session/grade-translation');
+    expect(JSON.parse(String(init.body))).toEqual(command);
+    expect(init.headers).toMatchObject({ access_token: 'current-token' });
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { session: { ...feedback, id: 'other-session' } }))));
+    await expect(learningAgentService.gradeTranslation(command, new AbortController().signal, progress)).rejects.toThrow('批改结果格式异常');
+  });
+
+  it('validates restored session snapshots and action responses', async () => {
+    vi.spyOn(ApiService, 'get').mockResolvedValueOnce({ code: 200, success: true, data: { bookRevision: 1, session: studySnapshot } });
+    await expect(learningAgentService.getStudySession(new AbortController().signal)).resolves.toMatchObject({ session: studySnapshot });
+    vi.spyOn(ApiService, 'post').mockResolvedValueOnce({ code: 200, success: true, data: { ...studySnapshot, id: 'another-session' } });
+    await expect(learningAgentService.studyAction({ sessionId: 'study-session', actionId: 'action-1', expectedRevision: 2, bookRevision: 1, type: 'next' }, new AbortController().signal)).rejects.toThrow('进度格式异常');
+  });
+
 });

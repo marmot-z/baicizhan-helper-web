@@ -1,0 +1,332 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('./learningAgentService', () => ({ learningAgentService: {} }));
+vi.mock('./api', () => ({
+  ApiError: class ApiError extends Error {
+    code: number;
+    constructor(code: number, message: string) {
+      super(message);
+      this.code = code;
+    }
+  },
+}));
+import { ApiError } from './api';
+import { LearningStudyController } from './learningStudyController';
+import { draftKey, isStudySession, restoreStudyDraft } from './learningStudy';
+import type { LearningStudySession, StudyCommand } from './learningStudy';
+
+function session(): LearningStudySession {
+  return {
+    id: 'test-session',
+    userId: 1,
+    bookId: 77,
+    revision: 3,
+    status: 'learning',
+    topicIds: [11],
+    words: [
+      {
+        topicId: 11,
+        details: {
+          version: 2,
+          topicId: 11,
+          topicKey: { topic_id: 11, word_level_id: 77, tag_id: 1 },
+          word: 'avoid',
+          accentUs: '',
+          accentUk: '',
+          audioUs: '/word.wav',
+          audioUk: '',
+          meanings: [],
+          sentences: [],
+          phrases: [],
+          variants: [],
+          optionTopicIds: [],
+          options: [],
+          unavailableOptionIds: [],
+          optionsReady: true,
+        },
+        aiContent: {
+          commonMeanings: [{ partOfSpeech: 'v.', chinese: '避免' }],
+          collocations: [
+            { collocationId: 'u1', phrase: 'avoid doing', chinese: '接动名词', exampleEn: 'I avoid driving.', exampleCn: '我避免开车。' },
+          ],
+          exercises: [{ collocationId: 'u1', chinese: '她避免喝咖啡。', referenceEn: 'She avoids drinking coffee.', hint: '接动名词' }],
+        },
+      },
+    ],
+    currentIndex: 0,
+    stage: 'spelling',
+    collocationIndex: 1,
+    spelling: '',
+    translations: { u1: '' },
+    spellingHint: false,
+    translationHints: [],
+    spellingMask: '_vo_d',
+    grades: [],
+    grading: false,
+    lastAnswer: null,
+    listening: null,
+    skips: [],
+  };
+}
+
+function fixture(initial = session()) {
+  let remote = structuredClone(initial);
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+  };
+  const api = {
+    studyAction: vi.fn(async (command: StudyCommand) => {
+      remote = { ...remote, revision: remote.revision + 1 };
+      if (command.type === 'save_draft') remote = { ...remote, spelling: command.spelling, translations: command.translations };
+      if (command.type === 'hint') remote.spellingHint = true;
+      return structuredClone(remote);
+    }),
+    getStudySession: vi.fn(async () => ({ bookRevision: 1, session: remote })),
+    gradeTranslation: vi.fn(),
+  };
+  const views: unknown[] = [];
+  const makeClient = () => new LearningStudyController({ bookRevision: 1, session: initial }, (view) => views.push(view), storage, api);
+  return {
+    api,
+    storage,
+    values,
+    makeClient,
+    get remote() {
+      return remote;
+    },
+  };
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe('Agent study drafts and request ordering', () => {
+  it('keeps the wrong listening choice and meaning for two seconds, then resets for a new audio round', async () => {
+    vi.useFakeTimers();
+    const initial = {
+      ...session(),
+      stage: 'listening' as const,
+      listening: {
+        sentence: 'I ____ driving.',
+        audio: '/sentence.wav',
+        options: [
+          { topicId: 11, word: 'avoid', chinese: '避免' },
+          { topicId: 22, word: 'apple', chinese: '苹果；苹果树' },
+        ],
+      },
+    };
+    const f = fixture(initial);
+    const client = f.makeClient();
+    f.api.studyAction.mockResolvedValueOnce({ ...initial, revision: 4, lastAnswer: 'incorrect' });
+    const pending = client.act({ type: 'listen', topicId: 22 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.snapshot()).toMatchObject({ listeningFeedback: { topicId: 22, chinese: '苹果；苹果树' }, busy: true, listeningRound: 0 });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(client.snapshot().listeningFeedback?.topicId).toBe(22);
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(client.snapshot()).toMatchObject({ listeningFeedback: null, busy: false, listeningRound: 1 });
+    expect(client.snapshot().session.listening?.options).toEqual(initial.listening.options);
+    client.dispose();
+  });
+
+  it('does not let a late legacy meaning lookup restore cleared listening feedback', async () => {
+    vi.useFakeTimers();
+    const initial = {
+      ...session(),
+      stage: 'listening' as const,
+      listening: { sentence: 'I ____ driving.', audio: '/sentence.wav', options: [{ topicId: 22, word: 'apple' }] },
+    };
+    const f = fixture(initial);
+    let finish: ((meaning: string) => void) | undefined;
+    const api = {
+      ...f.api,
+      getOptionMeaning: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          })
+      ),
+    };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => undefined, f.storage, api);
+    f.api.studyAction.mockResolvedValueOnce({ ...initial, revision: 4, lastAnswer: 'incorrect' });
+    const pending = client.act({ type: 'listen', topicId: 22 });
+    await vi.advanceTimersByTimeAsync(2000);
+    await pending;
+    finish?.('苹果');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client.snapshot().listeningFeedback).toBeNull();
+    client.dispose();
+  });
+
+  it('briefly retains a wrong spelling before clearing it and starting a new pronunciation round', async () => {
+    vi.useFakeTimers();
+    const f = fixture({ ...session(), spellingHint: true, spelling: '_vo_d' });
+    const client = f.makeClient();
+    f.api.studyAction.mockResolvedValueOnce({ ...session(), revision: 4, lastAnswer: 'incorrect' });
+    const pending = client.act({ type: 'spell', answer: 'avoad' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.snapshot()).toMatchObject({ spelling: 'avoad', spellingFeedback: { hinted: true }, busy: true, spellingRound: 0 });
+    await vi.advanceTimersByTimeAsync(799);
+    expect(client.snapshot().spelling).toBe('avoad');
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(client.snapshot()).toMatchObject({ spelling: '', spellingFeedback: null, busy: false, spellingRound: 1 });
+    client.dispose();
+  });
+
+  it('starts another pronunciation round after a correct hinted answer still requires independent spelling', async () => {
+    const f = fixture({ ...session(), spellingHint: true });
+    const client = f.makeClient();
+    f.api.studyAction.mockResolvedValueOnce({ ...session(), revision: 4, lastAnswer: 'correct' });
+    await client.act({ type: 'spell', answer: 'avoid' });
+    expect(client.snapshot()).toMatchObject({ spelling: '', spellingRound: 1, spellingFeedback: null });
+    client.dispose();
+  });
+
+  it('journals input immediately, debounces upload and removes only the acknowledged draft', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const client = f.makeClient();
+    client.edit({ spelling: 'avo' });
+    expect(JSON.parse(f.values.get(draftKey(session()))!).spelling).toBe('avo');
+    expect(f.api.studyAction).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.api.studyAction).toHaveBeenCalledOnce();
+    expect(f.remote.spelling).toBe('avo');
+    expect(f.values.size).toBe(0);
+    client.dispose();
+  });
+
+  it('keeps newer typing during an in-flight save and uploads it after rebasing the revision', async () => {
+    const f = fixture();
+    const client = f.makeClient();
+    let resolve: ((value: LearningStudySession) => void) | undefined;
+    f.api.studyAction.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        })
+    );
+    client.edit({ spelling: 'a' });
+    const saving = client.flush();
+    await Promise.resolve();
+    await Promise.resolve();
+    client.edit({ spelling: 'avoid' });
+    resolve?.({ ...session(), revision: 4, spelling: 'a' });
+    await saving;
+    expect(f.api.studyAction.mock.calls[1]?.[0]).toMatchObject({ expectedRevision: 4, spelling: 'avoid' });
+    expect(client.snapshot().spelling).toBe('avoid');
+    expect(client.snapshot().dirty).toBe(false);
+    client.dispose();
+  });
+
+  it('flushes before hints and uses the acknowledged revision for the following action', async () => {
+    const f = fixture();
+    const client = f.makeClient();
+    client.edit({ spelling: 'avoid' });
+    await client.act({ type: 'hint' });
+    expect(f.api.studyAction.mock.calls.map(([command]) => command.type)).toEqual(['save_draft', 'hint']);
+    expect(f.api.studyAction.mock.calls[1]?.[0].expectedRevision).toBe(4);
+    client.dispose();
+  });
+
+  it('retries an uncertain write with the same action ID and preserves login-independent draft data', async () => {
+    const f = fixture();
+    const client = f.makeClient();
+    f.api.studyAction.mockRejectedValueOnce(new Error('network failed'));
+    client.edit({ spelling: 'avoid' });
+    await expect(client.flush()).rejects.toThrow();
+    const failed = f.api.studyAction.mock.calls[0]?.[0];
+    expect(f.values.size).toBe(1);
+    await client.retry();
+    expect(f.api.studyAction.mock.calls[1]?.[0]).toEqual(failed);
+    expect(client.snapshot().retryRequired).toBe(false);
+    client.dispose();
+  });
+
+  it('restores matching drafts after refresh and refuses drafts from another version, word or account', () => {
+    const value = session();
+    const draft = {
+      sessionId: value.id,
+      revision: value.revision,
+      currentIndex: 0,
+      stage: 'spelling',
+      spelling: 'avoid',
+      translations: { u1: '' },
+    };
+    expect(restoreStudyDraft(value, JSON.stringify(draft))?.spelling).toBe('avoid');
+    for (const patch of [{ revision: 4 }, { currentIndex: 1 }, { sessionId: 'other' }, { stage: 'translation' }]) {
+      expect(restoreStudyDraft(value, JSON.stringify({ ...draft, ...patch }))).toBeNull();
+    }
+    expect(draftKey(value)).not.toBe(draftKey({ ...value, userId: 2 }));
+    expect(draftKey(value)).not.toBe(draftKey({ ...value, bookId: 88 }));
+  });
+
+  it('restores newer local input when its own earlier upload committed just before refresh', () => {
+    const value = { ...session(), revision: 4, lastActionId: 'own-save', spelling: 'a' };
+    const draft = {
+      sessionId: value.id,
+      revision: 3,
+      currentIndex: 0,
+      stage: 'spelling',
+      spelling: 'avoid',
+      translations: { u1: '' },
+      pendingActionId: 'own-save',
+    };
+    expect(restoreStudyDraft(value, JSON.stringify(draft))).toMatchObject({ revision: 4, spelling: 'avoid' });
+    expect(restoreStudyDraft({ ...value, lastActionId: 'another-tab' }, JSON.stringify(draft))).toBeNull();
+  });
+
+  it('locks stale writes after 409 instead of overwriting another tab', async () => {
+    const f = fixture();
+    const client = f.makeClient();
+    f.api.studyAction.mockRejectedValueOnce(new ApiError(409, '其他页面已更新'));
+    await client.act({ type: 'hint' });
+    expect(client.snapshot().conflict).toBe(true);
+    await client.act({ type: 'hint' });
+    expect(f.api.studyAction).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it('recovers feedback committed before a grading connection was lost without calling AI again', async () => {
+    const value = { ...session(), stage: 'translation' as const, translations: { u1: 'She skips coffee.' } };
+    const f = fixture(value);
+    const client = f.makeClient();
+    f.api.gradeTranslation.mockRejectedValueOnce(new Error('connection lost'));
+    f.api.getStudySession.mockResolvedValueOnce({ bookRevision: 1, session: { ...value, revision: 5, stage: 'feedback' } });
+    await client.grade();
+    expect(client.snapshot().session.stage).toBe('feedback');
+    expect(client.snapshot().error).toBe('');
+    expect(f.api.gradeTranslation).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it('retains edited translations if the prerequisite draft save fails before grading starts', async () => {
+    const f = fixture({ ...session(), stage: 'translation' });
+    const client = f.makeClient();
+    client.edit({ translations: { u1: 'My unsaved natural translation.' } });
+    f.api.studyAction.mockRejectedValueOnce(new Error('offline'));
+    await client.grade();
+    expect(client.snapshot().translations.u1).toBe('My unsaved natural translation.');
+    expect(client.snapshot().dirty).toBe(true);
+    expect(f.api.gradeTranslation).not.toHaveBeenCalled();
+    expect(f.api.getStudySession).not.toHaveBeenCalled();
+    client.dispose();
+  });
+
+  it('aborts requests on disposal and validates prepared content and session ordering', () => {
+    const f = fixture();
+    const client = f.makeClient();
+    client.dispose();
+    expect(isStudySession(session())).toBe(true);
+    expect(isStudySession({ ...session(), topicIds: [99] })).toBe(false);
+    expect(isStudySession({ ...session(), grades: [{ grade: 'unknown' }] })).toBe(false);
+  });
+});

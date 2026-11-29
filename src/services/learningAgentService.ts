@@ -3,6 +3,10 @@ import { ApiError, ApiService } from './api';
 import { accountSession } from './accountSession';
 import { useAuthStore } from '../stores/authStore';
 import { readSse } from './sse';
+import { isRecord, isPreparedWord, isTopicIds } from './learningPreparation';
+import type { LearningPreparationResult, LearningPreparationUpdate } from './learningPreparation';
+import { isStudySession } from './learningStudy';
+import type { GradeCommand, LearningStudySession, StudyCommand, StudySessionEnvelope } from './learningStudy';
 
 export interface LearningAgentProfile {
   bookId: number;
@@ -10,6 +14,10 @@ export interface LearningAgentProfile {
   learningRoute: string | null;
   wordOrder: number[] | null;
   bookRevision: number;
+  dailyNew: number;
+  dailyReview: number;
+  learnedCount: number;
+  studySession: { id: string; status: 'preparing' | 'learning'; completed: number; total: number } | null;
   book: Pick<UserBookBasicInfo, 'id' | 'name' | 'img' | 'total_words_count'> | null;
 }
 
@@ -20,11 +28,134 @@ export type LearningRouteUpdate =
   | { type: 'progress'; stage: LearningRouteStage; completed: number; total: number }
   | { type: 'rationale_delta'; text: string };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
+async function streamAgent<T>(
+  endpoint: string,
+  profile: Pick<LearningAgentProfile, 'bookId' | 'bookRevision'>,
+  signal: AbortSignal,
+  onEvent: (event: string, value: Record<string, unknown>) => T | undefined,
+  body: unknown = { bookId: profile.bookId, bookRevision: profile.bookRevision }
+): Promise<T> {
+  signal.throwIfAborted();
+  if (accountSession.isSwitching()) throw new Error('账号正在切换');
+  const version = accountSession.getVersion();
+  const token = useAuthStore.getState().token;
+  const controller = new AbortController();
+  const requestSignal = AbortSignal.any([signal, controller.signal]);
+  const finish = accountSession.trackRequest();
+  const unsubscribe = useAuthStore.subscribe((state) => {
+    if (state.token !== token || state.isSwitchingAccount || accountSession.getVersion() !== version) controller.abort();
+  });
+  const assertCurrent = () => {
+    requestSignal.throwIfAborted();
+    accountSession.assertCurrent(version);
+  };
+  try {
+    const response = await fetch(`${profilePath}/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { access_token: token } : {}) },
+      body: JSON.stringify(body),
+      signal: requestSignal,
+    });
+    assertCurrent();
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      throw new ApiError(response.status, isRecord(body) && typeof body.message === 'string' ? body.message : '学习请求失败，请重试');
+    }
+    if (!response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('服务器未返回流式响应，请重试');
+    let result: T | undefined;
+    await readSse(
+      response,
+      (event, data) => {
+        assertCurrent();
+        const value: unknown = JSON.parse(data);
+        if (!isRecord(value)) throw new Error('学习响应格式异常，请重试');
+        if (event === 'error') {
+          throw new ApiError(
+            typeof value.code === 'number' ? value.code : 500,
+            typeof value.message === 'string' ? value.message : '学习请求失败，请重试'
+          );
+        }
+        result = onEvent(event, value);
+        if (result !== undefined) return false;
+      },
+      requestSignal
+    );
+    assertCurrent();
+    if (result === undefined) throw new Error('连接已中断，学习任务尚未完成，请重试');
+    return result;
+  } catch (error) {
+    assertCurrent();
+    if (error instanceof ApiError && error.code === 401 && token && useAuthStore.getState().token === token) {
+      void useAuthStore.getState().logout();
+      window.location.href = '/page/login';
+    }
+    throw error;
+  } finally {
+    controller.abort();
+    unsubscribe();
+    finish();
+  }
 }
 
 export const learningAgentService = {
+  async getOptionMeaning(session: LearningStudySession, topicId: number, signal: AbortSignal): Promise<string> {
+    const word = session.words[session.currentIndex];
+    if (!word || !session.listening?.options.some((option) => option.topicId === topicId)) return '';
+    const { word_level_id, tag_id } = word.details.topicKey;
+    const query = new URLSearchParams({
+      bookId: String(word_level_id),
+      tagId: String(tag_id),
+      channel: 'STUDY',
+      withDict: 'true',
+      withMedia: 'false',
+      withSimilarWords: 'false',
+    });
+    const { data } = await ApiService.get<unknown>(`/word/${topicId}?${query}`, { signal });
+    if (
+      !isRecord(data) ||
+      !isRecord(data.dict) ||
+      !isRecord(data.dict.word_basic_info) ||
+      data.dict.word_basic_info.topic_id !== topicId ||
+      !Array.isArray(data.dict.chn_means)
+    )
+      return '';
+    return data.dict.chn_means
+      .flatMap((item) => (isRecord(item) && typeof item.mean === 'string' && item.mean.trim() ? [item.mean.trim()] : []))
+      .join('；');
+  },
+  async getStudySession(signal: AbortSignal): Promise<StudySessionEnvelope> {
+    const { data } = await ApiService.get<unknown>(`${profilePath}/study-session`, { baseURL: '/', signal });
+    if (!isRecord(data) || !Number.isSafeInteger(data.bookRevision) || (data.session !== null && !isStudySession(data.session))) {
+      throw new Error('学习进度格式异常，请重试');
+    }
+    return data as unknown as StudySessionEnvelope;
+  },
+
+  async studyAction(command: StudyCommand, signal: AbortSignal): Promise<LearningStudySession> {
+    const { data } = await ApiService.post<unknown>(`${profilePath}/study-session/actions`, command, { baseURL: '/', signal });
+    if (!isStudySession(data) || data.id !== command.sessionId) throw new Error('学习进度格式异常，请重试');
+    return data;
+  },
+
+  gradeTranslation(
+    command: GradeCommand,
+    signal: AbortSignal,
+    onProgress: (session: LearningStudySession) => void
+  ): Promise<LearningStudySession> {
+    return streamAgent(
+      'study-session/grade-translation',
+      { bookId: 0, bookRevision: command.bookRevision },
+      signal,
+      (event, value) => {
+        if (event !== 'progress' && event !== 'done') return;
+        if (!isStudySession(value.session) || value.session.id !== command.sessionId) throw new Error('批改结果格式异常，请重试');
+        if (event === 'done') return value.session;
+        onProgress(value.session);
+      },
+      command
+    );
+  },
+
   async getProfile(signal: AbortSignal): Promise<LearningAgentProfile | null> {
     const { data } = await ApiService.get<LearningAgentProfile | null>(profilePath, { baseURL: '/', signal });
     return data;
@@ -35,77 +166,98 @@ export const learningAgentService = {
     return data;
   },
 
-  async planRoute(
+  async savePlan(plan: { dailyNew: number; dailyReview: number }): Promise<LearningAgentProfile> {
+    const { data } = await ApiService.put<LearningAgentProfile>(`${profilePath}/plan`, plan, { baseURL: '/' });
+    return data;
+  },
+
+  planRoute(
     profile: Pick<LearningAgentProfile, 'bookId' | 'bookRevision'>,
     signal: AbortSignal,
-    onUpdate: (event: LearningRouteUpdate) => void,
+    onUpdate: (event: LearningRouteUpdate) => void
   ): Promise<LearningAgentProfile> {
-    signal.throwIfAborted();
-    if (accountSession.isSwitching()) throw new Error('账号正在切换');
-    const version = accountSession.getVersion();
-    const token = useAuthStore.getState().token;
-    const controller = new AbortController();
-    const requestSignal = AbortSignal.any([signal, controller.signal]);
-    const finish = accountSession.trackRequest();
-    const unsubscribe = useAuthStore.subscribe((state) => {
-      if (state.token !== token || state.isSwitchingAccount || accountSession.getVersion() !== version) controller.abort();
+    return streamAgent('learning-route', profile, signal, (event, value) => {
+      if (event === 'done') {
+        const saved = value.profile;
+        if (
+          !isRecord(saved) ||
+          saved.bookId !== profile.bookId ||
+          saved.bookRevision !== profile.bookRevision ||
+          typeof saved.learningRoute !== 'string' ||
+          !saved.learningRoute.trim() ||
+          !isTopicIds(saved.wordOrder) ||
+          !saved.wordOrder.length
+        ) {
+          throw new Error('保存后的学习档案格式异常，请重新加载页面');
+        }
+        return saved as unknown as LearningAgentProfile;
+      }
+      if (event === 'rationale_delta' && typeof value.text === 'string') {
+        onUpdate({ type: 'rationale_delta', text: value.text });
+      } else if (
+        event === 'progress' &&
+        ['loading_words', 'planning', 'ordering', 'saving'].includes(String(value.stage)) &&
+        Number.isSafeInteger(value.completed) &&
+        Number.isSafeInteger(value.total) &&
+        Number(value.completed) >= 0 &&
+        Number(value.total) >= 0
+      ) {
+        onUpdate(value as unknown as LearningRouteUpdate);
+      }
     });
-    const assertCurrent = () => {
-      requestSignal.throwIfAborted();
-      accountSession.assertCurrent(version);
-    };
-    try {
-      const response = await fetch(`${profilePath}/learning-route`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { access_token: token } : {}) },
-        body: JSON.stringify({ bookId: profile.bookId, bookRevision: profile.bookRevision }),
-        signal: requestSignal,
-      });
-      assertCurrent();
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => null);
-        throw new ApiError(response.status, isRecord(body) && typeof body.message === 'string' ? body.message : '学习路线规划失败，请重试');
+  },
+
+  prepareWords(
+    profile: Pick<LearningAgentProfile, 'bookId' | 'bookRevision'>,
+    signal: AbortSignal,
+    onUpdate: (event: LearningPreparationUpdate) => void
+  ): Promise<LearningPreparationResult> {
+    let selected: number[] | null = null;
+    const ready = new Set<number>();
+    return streamAgent('prepare-words', profile, signal, (event, value) => {
+      if (event === 'selected') {
+        if (selected || !isTopicIds(value.topicIds)) throw new Error('选词结果格式异常，请重试');
+        selected = value.topicIds;
+        onUpdate({ type: 'selected', topicIds: selected });
+      } else if (event === 'word_ready') {
+        if (!isPreparedWord(value.word) || !selected?.includes(value.word.topicId)) throw new Error('单词内容格式异常，请重试');
+        ready.add(value.word.topicId);
+        onUpdate({ type: 'word_ready', word: value.word });
+      } else if (event === 'word_error') {
+        if (!selected?.includes(Number(value.topicId)) || typeof value.message !== 'string')
+          throw new Error('单词错误信息格式异常，请重试');
+        onUpdate({ type: 'word_error', topicId: Number(value.topicId), message: value.message });
+      } else if (event === 'progress') {
+        if (
+          !['loading_details', 'generating', 'saving'].includes(String(value.stage)) ||
+          !Number.isSafeInteger(value.completed) ||
+          !Number.isSafeInteger(value.total) ||
+          Number(value.completed) < 0 ||
+          Number(value.total) < Number(value.completed)
+        )
+          throw new Error('准备进度格式异常，请重试');
+        onUpdate(value as unknown as LearningPreparationUpdate);
+      } else if (event === 'done') {
+        if (
+          !selected ||
+          !(selected.length ? typeof value.sessionId === 'string' && value.sessionId.length > 0 : value.sessionId === null) ||
+          !isTopicIds(value.topicIds) ||
+          JSON.stringify(value.topicIds) !== JSON.stringify(selected) ||
+          !Number.isSafeInteger(value.succeeded) ||
+          value.succeeded !== ready.size ||
+          !Number.isSafeInteger(value.failed) ||
+          value.failed !== selected.length - ready.size ||
+          value.complete !== (ready.size === selected.length)
+        )
+          throw new Error('准备结果格式异常，请重试');
+        return {
+          sessionId: value.sessionId as string | null,
+          topicIds: selected,
+          succeeded: ready.size,
+          failed: selected.length - ready.size,
+          complete: ready.size === selected.length,
+        };
       }
-      if (!response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('服务器未返回流式响应，请重试');
-      let result: LearningAgentProfile | null = null;
-      await readSse(response, (event, data) => {
-        assertCurrent();
-        const value: unknown = JSON.parse(data);
-        if (!isRecord(value)) throw new Error('学习路线响应格式异常，请重试');
-        if (event === 'error') {
-          throw new ApiError(typeof value.code === 'number' ? value.code : 500, typeof value.message === 'string' ? value.message : '学习路线规划失败，请重试');
-        }
-        if (event === 'done') {
-          const saved = value.profile;
-          if (!isRecord(saved) || saved.bookId !== profile.bookId || saved.bookRevision !== profile.bookRevision ||
-              typeof saved.learningRoute !== 'string' || !saved.learningRoute.trim() || !Array.isArray(saved.wordOrder) ||
-              !saved.wordOrder.length || saved.wordOrder.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
-            throw new Error('保存后的学习档案格式异常，请重新加载页面');
-          }
-          result = saved as unknown as LearningAgentProfile;
-          return false;
-        }
-        if (event === 'rationale_delta' && typeof value.text === 'string') {
-          onUpdate({ type: 'rationale_delta', text: value.text });
-        } else if (event === 'progress' && ['loading_words', 'planning', 'ordering', 'saving'].includes(String(value.stage)) &&
-                   Number.isSafeInteger(value.completed) && Number.isSafeInteger(value.total) && Number(value.completed) >= 0 && Number(value.total) >= 0) {
-          onUpdate(value as unknown as LearningRouteUpdate);
-        }
-      }, requestSignal);
-      assertCurrent();
-      if (!result) throw new Error('连接已中断，学习路线尚未完成，请重试');
-      return result;
-    } catch (error) {
-      assertCurrent();
-      if (error instanceof ApiError && error.code === 401 && token && useAuthStore.getState().token === token) {
-        void useAuthStore.getState().logout();
-        window.location.href = '/page/login';
-      }
-      throw error;
-    } finally {
-      controller.abort();
-      unsubscribe();
-      finish();
-    }
+    });
   },
 };
