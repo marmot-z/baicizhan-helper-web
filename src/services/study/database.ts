@@ -130,7 +130,9 @@ function isCurrentAccount(value: unknown): value is StudyAccountData {
       && record.bookId === Number(bookId) && record.topicId === Number(topicId)
       && finiteFields(record, ['topicScore', 'topicDay', 'errNum', 'reviewRound', 'lastDoTime', 'doNum',
         'totalTime', 'createdAt', 'updatedAt', 'spellScore', 'listeningScore', 'chnScore'])
-      && typeof record.isTodayNew === 'boolean' && typeof record.normalizedDate === 'string');
+      && typeof record.isTodayNew === 'boolean' && typeof record.normalizedDate === 'string'
+      && (record.lastReviewCompletedAt === undefined || finiteFields(record, ['lastReviewCompletedAt']))
+      && (record.nextReviewAt === undefined || finiteFields(record, ['nextReviewAt'])));
   });
 }
 

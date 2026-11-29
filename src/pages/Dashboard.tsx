@@ -13,10 +13,10 @@ export default function Dashboard() {
   const [userBooks, setUserBooks] = useState<UserBookItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const { checkAndGetUserInfo } = useAuthStore();
-  const { currentBook, studyPlan, fetchStudyData, homeState, lastStudyStatistics, lastReviewStatistics, planLoadError, studyStateError } =
+  const { currentBook, studyPlan, fetchStudyData, homeState, lastStudyStatistics, planLoadError, studyStateError } =
     useStudyStore();
   const [studiedWordNum, setStudiedWordNum] = useState(0);
-  const [reviewedWordNum, setReviewedWordNum] = useState(0);
+  const reviewedWordNum = homeState.todayReviewedWords.length;
 
   // 处理搜索功能
   const handleSearch = () => {
@@ -58,19 +58,9 @@ export default function Dashboard() {
     } else {
       setStudiedWordNum(0);
     }
-
-    if (lastReviewStatistics?.updateTime &&
-        lastReviewStatistics.updateTime > beginOfToday) {
-      setReviewedWordNum(lastReviewStatistics.words.length);
-    } else {
-      setReviewedWordNum(0);
-    }
-    
   }, [
     lastStudyStatistics?.updateTime,
     lastStudyStatistics?.words.length,
-    lastReviewStatistics?.updateTime,
-    lastReviewStatistics?.words.length,
   ]);
 
   useEffect(() => {
@@ -158,7 +148,7 @@ export default function Dashboard() {
               </div>
               <div className="stat">
                 <p>已复习</p>
-                <p className="count">{reviewedWordNum} <span>/ {homeState.reviewingPoolCount}</span></p>
+                <p className="count">{reviewedWordNum} <span>/ {studyPlan?.review_plan_count ?? 0}</span></p>
               </div>
             </div>
             <div className="plan-actions">

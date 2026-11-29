@@ -18,6 +18,7 @@ import { studyRecordStore } from '../study/recordStore';
 import { wordStatusService } from '../study/wordStatusService';
 import { isKilledRecord } from '../../types/studyRecord';
 import { applyStudyCorrect, applyReviewCorrect, applyReviewWrong } from '../study/recordReducers';
+import { completeReviewRecord } from '../study/reviewSchedule';
 
 const createInitialSnapshot = (): ReviewSnapshot => ({
   stage: 'loading',
@@ -154,7 +155,7 @@ export class ReviewFlow {
       ? Math.max(0, Date.now() - this.activeSince) : 0);
   }
 
-  private async commitAnswer(before: ReviewSessionState, settleScore = false): Promise<void> {
+  private async commitAnswer(before: ReviewSessionState, settleScore = false, completeReview = false): Promise<void> {
     if (!this.question || this.question.committed) return;
     const topicId = this.question.topicId;
     const elapsed = this.questionElapsed();
@@ -175,14 +176,19 @@ export class ReviewFlow {
             now: Date.now(), isFirstDoAtToday: false, nextSpanDays: 0,
             nextScore: existing?.topicScore ?? 0, nextReviewRound: existing?.reviewRound ?? 0,
           };
-          if (!settleScore) return applyStudyCorrect(existing, input);
-          const errorFree = reviewRecord.errorCount === 0;
-          input.nextScore = errorFree
-            ? Math.max(reviewRecord.scoreBeforeReview, 5)
-            : Math.min(Math.max(reviewRecord.scoreBeforeReview, 0), 4);
-          input.nextReviewRound = reviewRecord.reviewRoundBeforeReview
-            + (errorFree ? 1 : 0);
-          return errorFree ? applyReviewCorrect(existing, input) : applyReviewWrong(existing, input);
+          let next;
+          if (settleScore) {
+            const errorFree = reviewRecord.errorCount === 0;
+            input.nextScore = errorFree
+              ? Math.max(reviewRecord.scoreBeforeReview, 5)
+              : Math.min(Math.max(reviewRecord.scoreBeforeReview, 0), 4);
+            input.nextReviewRound = reviewRecord.reviewRoundBeforeReview
+              + (errorFree ? 1 : 0);
+            next = errorFree ? applyReviewCorrect(existing, input) : applyReviewWrong(existing, input);
+          } else {
+            next = applyStudyCorrect(existing, input);
+          }
+          return completeReview ? completeReviewRecord(next, reviewRecord.errorCount > 0, input.now) : next;
         },
         checkpoint: studySessionStore.buildCheckpoint('review', this.context.bookId, this.exportState()),
       });
@@ -389,7 +395,7 @@ export class ReviewFlow {
         const completedAt = Date.now();
         record.spellingPassed = true;
         record.completedAt = completedAt;
-        await this.commitAnswer(before, !record.scoreSettled);
+        await this.commitAnswer(before, !record.scoreSettled, !this.spellRetrySet.has(word.topicId));
         if (!record.choiceFailed && !record.spellingFailed && !record.savedStudyRecord) {
           await studyService.saveStudyRecord(this.context.bookId, word.topicId, record.activeTime)
             .then(() => { record.savedStudyRecord = true; })

@@ -26,6 +26,9 @@ export interface TopicLearnRecord extends TopicLearnExtraScores {
   errNum: number;
   reviewRound: number;
   lastDoTime: number;
+  /** Completed review, including correction retries; absent in older databases. */
+  lastReviewCompletedAt?: number;
+  nextReviewAt?: number;
   doNum: number;
   totalTime: number;
   createdAt: number;
@@ -54,6 +57,7 @@ export interface HomeStateCalculatorInput {
   learnPlanCount: number;
   reviewPlanCount: number;
   increasedCount?: number;
+  now?: number;
 }
 
 export interface TopicLearnRecordUpdateInput {
@@ -162,6 +166,8 @@ export function createTopicLearnRecord(
     errNum: input.errNum ?? 0,
     reviewRound: input.reviewRound ?? 0,
     lastDoTime: input.lastDoTime ?? 0,
+    lastReviewCompletedAt: input.lastReviewCompletedAt ?? 0,
+    nextReviewAt: input.nextReviewAt ?? 0,
     doNum: input.doNum ?? 0,
     totalTime: input.totalTime ?? 0,
     createdAt: input.createdAt ?? now,
