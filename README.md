@@ -13,6 +13,10 @@
 - 学习复习：在浏览器中背单词
 - 英语学习 Agent：选择词书并规划路线，准备单词资料和 AI 用法，完成拼写、翻译批改与例句听写，支持分词书进度恢复
 
+## 设计参考
+
+其他页面参照新版 Agent 风格实现时，见 [Learning Agent 页面设计风格与复用规范](docs/learning-agent-design-style.md)，包含配色、排版、组件尺寸、暗色主题和响应式规则。
+
 ## 本地开发
 
 在 Web 项目运行 `npm ci`，随后运行 `npm run dev`。在 `english-learning-agent` 项目运行 `npm ci` 和 `npm run dev`。浏览器访问 `http://localhost:5173`，登录后从用户菜单进入「英语学习 Agent」。
