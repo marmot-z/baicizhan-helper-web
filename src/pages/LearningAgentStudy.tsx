@@ -14,7 +14,7 @@ import {
   faArrowRightFromBracket,
 } from '@fortawesome/free-solid-svg-icons';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { learningAgentService } from '../services/learningAgentService';
 import { LearningStudyController } from '../services/learningStudyController';
 import type { StudyViewState } from '../services/learningStudyController';
@@ -354,22 +354,7 @@ function StudyPage() {
               )}
             </section>
           ) : session.status === 'completed' ? (
-            <section className={`${styles.card} ${styles.summary}`}>
-              <span className={styles.badge}>本批已完成</span>
-              <h2>完成了 {session.topicIds.length} 个新词</h2>
-              <p>学习记录已保存。{session.skips.length > 0 && `其中 ${session.skips.length} 个环节因资源不可用跳过。`}</p>
-              <div className={styles.completedWords}>
-                {session.words.map((item) => (
-                  <div key={item.topicId}>
-                    <strong lang="en">{item.details.word}</strong>
-                    <span>{item.aiContent.commonMeanings.map((meaning) => meaning.chinese).join('；')}</span>
-                  </div>
-                ))}
-              </div>
-              <button className={styles.primary} onClick={() => navigate('/page/learning-agent')}>
-                返回 Agent 首页
-              </button>
-            </section>
+            <Navigate to={`/page/learning-agent/summaries/${session.id}`} replace />
           ) : (
             word && (
               <section className={styles.card} aria-busy={disabled}>
@@ -664,8 +649,18 @@ function StudyPage() {
                     {word.aiContent.exercises.map((exercise, index) => {
                       const grade = feedback ? session.grades.find((item) => item.collocationId === exercise.collocationId) : undefined;
                       const presentation = grade ? translationGradePresentation[grade.grade] : undefined;
+                      const collapseReview = grade?.grade === 'perfect' || grade?.grade === 'acceptable';
                       const missing = showTranslationValidation && missingTranslations.includes(index);
                       const hintShown = session.translationHints.includes(exercise.collocationId);
+                      const reviewContent = grade && (
+                        <>
+                          <p>{grade.feedback}</p>
+                          <p className={styles.translationReference}>
+                            <span>参考译文: </span>
+                            <span lang="en">{exercise.referenceEn}</span>
+                          </p>
+                        </>
+                      );
                       return (
                         <article className={styles.translationExercise} key={exercise.collocationId}>
                           <div className={styles.translationPrompt}>
@@ -738,18 +733,25 @@ function StudyPage() {
                               请补充这句的英文翻译
                             </p>
                           )}
-                          {grade && (
+                          {grade && (collapseReview ? (
+                            <details className={styles.translationReview}>
+                              <summary className={styles.translationReviewToggle}>
+                                <span className={styles.translationGradeLabel} data-result={presentation?.tone}>
+                                  {gradeLabels[grade.grade]}
+                                </span>
+                                <span className={styles.translationReviewExpand}>查看批注</span>
+                                <span className={styles.translationReviewCollapse}>收起批注</span>
+                              </summary>
+                              {reviewContent}
+                            </details>
+                          ) : (
                             <div className={styles.translationReview}>
                               <span className={styles.translationGradeLabel} data-result={presentation?.tone}>
                                 {gradeLabels[grade.grade]}
                               </span>
-                              <p>{grade.feedback}</p>
-                              <p className={styles.translationReference}>
-                                <span>参考译文: </span>
-                                <span lang="en">{exercise.referenceEn}</span>
-                              </p>
+                              {reviewContent}
                             </div>
-                          )}
+                          ))}
                         </article>
                       );
                     })}

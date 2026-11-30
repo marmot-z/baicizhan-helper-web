@@ -41,6 +41,17 @@ const studySnapshot = {
   translationHints: [], spellingMask: '_vo_d', grades: [], grading: false, lastAnswer: null, listening: null, skips: [],
 };
 
+const summarySnapshot = {
+  sessionId: 'study-session', bookId: 77, completedAt: '2026-11-30T14:00:00.000Z', totalWords: 1, incompleteRecords: true,
+  metrics: { spellingErrors: null, listeningErrors: null, translationErrors: null, skippedStages: 1 },
+  words: [{
+    topicId: 3, word: 'avoid', meanings: ['避免'], recorded: false,
+    spelling: { attempts: null, errors: null, hintUsed: null, hintedCorrect: null, independentCorrect: null, skipped: true, skipReason: 'missing_resource' },
+    listening: { attempts: null, errors: null, correct: null, skipped: false, skipReason: null }, translations: [],
+  }],
+  evidence: [], teaching: { status: 'idle', cards: [], strengths: [], error: null },
+};
+
 describe('learning route streaming service', () => {
   beforeEach(() => {
     accountSession.invalidate();
@@ -291,6 +302,72 @@ describe('learning route streaming service', () => {
     await expect(learningAgentService.getStudySession(new AbortController().signal)).resolves.toMatchObject({ session: studySnapshot });
     vi.spyOn(ApiService, 'post').mockResolvedValueOnce({ code: 200, success: true, data: { ...studySnapshot, id: 'another-session' } });
     await expect(learningAgentService.studyAction({ sessionId: 'study-session', actionId: 'action-1', expectedRevision: 2, bookRevision: 1, type: 'next' }, new AbortController().signal)).rejects.toThrow('进度格式异常');
+  });
+
+  it('loads saved summaries by session identity and uses encoded cursor pagination for the selected book', async () => {
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValueOnce({ code: 200, success: true, data: summarySnapshot });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getStudySummary('study-session', signal)).resolves.toEqual(summarySnapshot);
+    expect(get).toHaveBeenLastCalledWith('/agent/profile/study-summaries/study-session', { baseURL: '/', signal });
+    get.mockResolvedValueOnce({ code: 200, success: true, data: { ...summarySnapshot, sessionId: 'other' } });
+    await expect(learningAgentService.getStudySummary('study-session', signal)).rejects.toThrow('小结格式异常');
+    const historyItem = { sessionId: 'study-session', bookId: 77, completedAt: summarySnapshot.completedAt, totalWords: 1, teachingStatus: 'idle' };
+    get.mockResolvedValueOnce({ code: 200, success: true, data: { items: [historyItem], nextCursor: null } });
+    await expect(learningAgentService.getStudySummaryHistory(77, 'opaque+/=', signal)).resolves.toMatchObject({ items: [historyItem] });
+    expect(get).toHaveBeenLastCalledWith('/agent/profile/study-summaries?bookId=77&cursor=opaque%2B%2F%3D', { baseURL: '/', signal });
+    get.mockResolvedValueOnce({ code: 200, success: true, data: { items: [{ ...historyItem, bookId: 88 }], nextCursor: null } });
+    await expect(learningAgentService.getStudySummaryHistory(77, null, signal)).rejects.toThrow('列表格式异常');
+    get.mockResolvedValueOnce({ code: 200, success: true, data: { items: [historyItem], nextCursor: 'same-cursor' } });
+    await expect(learningAgentService.getStudySummaryHistory(77, 'same-cursor', signal)).rejects.toThrow('列表格式异常');
+  });
+
+  it('generates or subscribes to teaching through an authenticated summary stream', async () => {
+    const ready = { ...summarySnapshot, teaching: { status: 'ready', cards: [], strengths: [], error: null } };
+    const fetch = vi.fn(async () => sse(frame('progress', { summary: { ...summarySnapshot, teaching: { ...summarySnapshot.teaching, status: 'generating' } } }) + frame('done', { summary: ready })));
+    vi.stubGlobal('fetch', fetch);
+    const progress = vi.fn();
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).resolves.toEqual(ready);
+    expect(progress).toHaveBeenCalledOnce();
+    const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe('/agent/profile/study-summaries/study-session/generate');
+    expect(init.headers).toMatchObject({ access_token: 'current-token' });
+    expect(JSON.parse(String(init.body))).toEqual({});
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: { ...ready, sessionId: 'other-session' } }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).rejects.toThrow('小结格式异常');
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('progress', { summary: summarySnapshot }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).rejects.toThrow('连接已中断');
+  });
+
+  it.each(['idle', 'generating', 'failed'])('rejects summary completion while teaching is %s', async (status) => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', {
+      summary: { ...summarySnapshot, teaching: { ...summarySnapshot.teaching, status } },
+    }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined))
+      .rejects.toThrow('尚未生成完成');
+    expect(auth.logout).not.toHaveBeenCalled();
+  });
+
+  it('preserves login on teaching failures, requires confirmed 401 to log out, and cancels on account change', async () => {
+    for (const code of [403, 409, 429, 502]) {
+      vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code, message: '稍后重试' }))));
+      await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).rejects.toMatchObject({ code });
+    }
+    expect(auth.logout).not.toHaveBeenCalled();
+    let cancelled = false;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ cancel() { cancelled = true; } }), { headers: { 'Content-Type': 'text/event-stream' } })));
+    const running = learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined);
+    const assertion = expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    await Promise.resolve();
+    auth.token = 'new-account';
+    accountSession.invalidate();
+    for (const listener of auth.listeners) listener(auth);
+    await assertion;
+    await accountSession.waitForRequests();
+    expect(cancelled).toBe(true);
+    expect(auth.logout).not.toHaveBeenCalled();
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code: 401, message: '重新登录' }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).rejects.toMatchObject({ code: 401 });
+    expect(auth.logout).toHaveBeenCalledOnce();
   });
 
 });

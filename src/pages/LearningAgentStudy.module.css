@@ -740,6 +740,29 @@
   margin: 8px 0;
   color: var(--muted);
 }
+.translationReviewToggle {
+  width: fit-content;
+  color: var(--answer-correct);
+  cursor: pointer;
+}
+.translationReviewToggle:focus-visible {
+  outline: 3px solid #69a6fb;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.translationReviewExpand,
+.translationReviewCollapse {
+  margin-left: 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.translationReviewCollapse,
+.translationReview[open] .translationReviewExpand {
+  display: none;
+}
+.translationReview[open] .translationReviewCollapse {
+  display: inline;
+}
 .translationGradeLabel {
   font-size: 0.8rem;
   color: var(--answer-incorrect);

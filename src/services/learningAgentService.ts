@@ -12,6 +12,8 @@ import type {
 } from './learningPreparation';
 import { isStudySession } from './learningStudy';
 import type { GradeCommand, LearningStudySession, StudyCommand, StudySessionEnvelope } from './learningStudy';
+import { isStudySummary, isSummaryHistory } from './learningSummary';
+import type { StudySummary, SummaryHistory } from './learningSummary';
 
 export interface LearningAgentProfile {
   bookId: number;
@@ -113,6 +115,40 @@ async function streamAgent<T>(
 }
 
 export const learningAgentService = {
+  async getStudySummary(sessionId: string, signal: AbortSignal): Promise<StudySummary> {
+    const { data } = await ApiService.get<unknown>(`${profilePath}/study-summaries/${encodeURIComponent(sessionId)}`, { baseURL: '/', signal });
+    if (!isStudySummary(data) || data.sessionId !== sessionId) throw new Error('学习小结格式异常，请重试');
+    return data;
+  },
+
+  async getStudySummaryHistory(bookId: number, cursor: string | null, signal: AbortSignal): Promise<SummaryHistory> {
+    const query = new URLSearchParams({ bookId: String(bookId) });
+    if (cursor) query.set('cursor', cursor);
+    const { data } = await ApiService.get<unknown>(`${profilePath}/study-summaries?${query}`, { baseURL: '/', signal });
+    if (!isSummaryHistory(data) || data.items.some((item) => item.bookId !== bookId) || (cursor !== null && data.nextCursor === cursor)) {
+      throw new Error('学习小结列表格式异常，请重试');
+    }
+    return data;
+  },
+
+  generateStudySummary(sessionId: string, signal: AbortSignal, onProgress: (summary: StudySummary) => void): Promise<StudySummary> {
+    return streamAgent(
+      `study-summaries/${encodeURIComponent(sessionId)}/generate`,
+      { bookId: 0, bookRevision: 0 },
+      signal,
+      (event, value) => {
+        if (event !== 'progress' && event !== 'done') return;
+        if (!isStudySummary(value.summary) || value.summary.sessionId !== sessionId) throw new Error('学习小结格式异常，请重试');
+        if (event === 'done') {
+          if (value.summary.teaching.status !== 'ready') throw new Error('小教学尚未生成完成，请重试');
+          return value.summary;
+        }
+        onProgress(value.summary);
+      },
+      {}
+    );
+  },
+
   async getOptionMeaning(session: LearningStudySession, topicId: number, signal: AbortSignal): Promise<string> {
     const word = session.words[session.currentIndex];
     if (!word || !session.listening?.options.some((option) => option.topicId === topicId)) return '';

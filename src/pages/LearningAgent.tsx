@@ -238,6 +238,14 @@ function LearningAgentPage() {
       </div>
 
       <div className={styles.actions}>
+        <button
+          className={styles.secondaryAction}
+          type="button"
+          disabled={!profile}
+          onClick={() => navigate('/page/learning-agent/summaries')}
+        >
+          学习小结
+        </button>
         <button ref={startAction} className={styles.startButton} type="button"
           disabled={(!profile?.studySession && (!profile?.wordOrder?.length || plan.dailyNew === 0)) || isEditing || savingPlan}
           onClick={() => profile?.studySession?.status === 'learning' ? enterStudy() : setPreparationOpen(true)}>
