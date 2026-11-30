@@ -13,7 +13,7 @@ import type {
 import { isStudySession } from './learningStudy';
 import type { GradeCommand, LearningStudySession, StudyCommand, StudySessionEnvelope } from './learningStudy';
 import { isStudySummary, isSummaryHistory } from './learningSummary';
-import type { StudySummary, SummaryHistory } from './learningSummary';
+import type { StudySummary, SummaryHistory, SummaryPart } from './learningSummary';
 
 export interface LearningAgentProfile {
   bookId: number;
@@ -131,21 +131,46 @@ export const learningAgentService = {
     return data;
   },
 
-  generateStudySummary(sessionId: string, signal: AbortSignal, onProgress: (summary: StudySummary) => void): Promise<StudySummary> {
+  generateStudySummary(
+    sessionId: string, signal: AbortSignal, onProgress: (summary: StudySummary) => void, part?: SummaryPart,
+  ): Promise<StudySummary> {
+    const activeParts = new Set<SummaryPart>();
+
     return streamAgent(
       `study-summaries/${encodeURIComponent(sessionId)}/generate`,
       { bookId: 0, bookRevision: 0 },
       signal,
       (event, value) => {
-        if (event !== 'progress' && event !== 'done') return;
-        if (!isStudySummary(value.summary) || value.summary.sessionId !== sessionId) throw new Error('学习小结格式异常，请重试');
-        if (event === 'done') {
-          if (value.summary.teaching.status !== 'ready') throw new Error('小教学尚未生成完成，请重试');
-          return value.summary;
+        if (event !== 'progress' && event !== 'done') {
+          return;
         }
-        onProgress(value.summary);
+
+        if (!isStudySummary(value.summary) || value.summary.sessionId !== sessionId) {
+          throw new Error('学习小结格式异常，请重试');
+        }
+
+        const summary = value.summary;
+        const parts: SummaryPart[] = ['assessment', 'suggestions'];
+
+        for (const current of parts) {
+          if (summary[current].status === 'generating') {
+            activeParts.add(current);
+          }
+        }
+
+        if (event === 'done') {
+          const targets = part ? [part] : [...activeParts];
+
+          if (targets.some((target) => summary[target].status === 'generating' || summary[target].status === 'idle')) {
+            throw new Error('学习小结尚未生成完成，请重试');
+          }
+
+          return summary;
+        }
+
+        onProgress(summary);
       },
-      {}
+      part ? { part } : {},
     );
   },
 

@@ -1,18 +1,25 @@
-import { isRecord } from './learningPreparation';
+import { isRecord, isTopicIds } from './learningPreparation';
 import { gradeLabels } from './learningStudy';
 
-export type SummaryTeachingStatus = 'idle' | 'generating' | 'ready' | 'failed';
+export type SummaryStatus = 'idle' | 'generating' | 'ready' | 'failed';
+export type SummaryPart = 'assessment' | 'suggestions';
+
 export interface SummaryHistoryItem {
   sessionId: string;
   bookId: number;
   completedAt: string;
   totalWords: number;
-  teachingStatus: SummaryTeachingStatus;
+  assessmentStatus: SummaryStatus;
+  suggestionsStatus: SummaryStatus;
+  score: number | null;
+  evaluation: string | null;
 }
+
 export interface SummaryHistory {
   items: SummaryHistoryItem[];
   nextCursor: string | null;
 }
+
 export interface SummaryTranslationAttempt {
   evidenceId: string;
   answer: string;
@@ -20,10 +27,12 @@ export interface SummaryTranslationAttempt {
   feedback: string;
   suggestedEn: string;
 }
+
 export interface SummaryWord {
   topicId: number;
   word: string;
   meanings: string[];
+  collocations: { collocationId: string; phrase: string; chinese: string }[];
   recorded: boolean;
   spelling: {
     attempts: number | null;
@@ -41,14 +50,17 @@ export interface SummaryWord {
     skipped: boolean;
     skipReason: string | null;
   };
+  translationStats: { attempts: number | null; errors: number | null };
   translations: {
     collocationId: string;
     chinese: string;
     referenceEn: string;
+    hint: string;
     hintUsed: boolean | null;
     attempts: SummaryTranslationAttempt[];
   }[];
 }
+
 export interface SummaryEvidence {
   id: string;
   questionId: string;
@@ -61,23 +73,21 @@ export interface SummaryEvidence {
   grade: keyof typeof gradeLabels | null;
   chinese: string | null;
 }
-export interface SummaryTeachingCard {
-  id: string;
-  kind: 'error' | 'improvement';
-  category: 'grammar' | 'collocation' | 'meaning' | 'spelling' | 'expression';
-  title: string;
-  explanation: string;
-  reminder: string;
-  exampleEn: string;
-  exampleCn: string;
-  examples: { evidenceId: string; correctedEn: string }[];
+
+export interface SummaryTranslationGroup {
+  errorType: string;
+  rule: string;
   evidenceIds: string[];
+  examples: { evidenceId: string; correctedEn: string }[];
 }
+
 export interface StudySummary {
   sessionId: string;
   bookId: number;
   completedAt: string;
   totalWords: number;
+  newTopicIds: number[];
+  reviewTopicIds: number[];
   incompleteRecords: boolean;
   metrics: {
     spellingErrors: number | null;
@@ -87,10 +97,16 @@ export interface StudySummary {
   };
   words: SummaryWord[];
   evidence: SummaryEvidence[];
-  teaching: {
-    status: SummaryTeachingStatus;
-    cards: SummaryTeachingCard[];
-    strengths: { text: string; evidenceIds: string[] }[];
+  assessment: {
+    status: SummaryStatus;
+    score: number | null;
+    evaluation: string | null;
+    error: string | null;
+  };
+  suggestions: {
+    status: SummaryStatus;
+    spellingSuggestions: { topicId: number; advice: string }[];
+    translationGroups: SummaryTranslationGroup[];
     error: string | null;
   };
 }
@@ -100,10 +116,12 @@ const nullableCount = (value: unknown): value is number | null => value === null
 const nullableBoolean = (value: unknown): value is boolean | null => value === null || typeof value === 'boolean';
 const nullableString = (value: unknown): value is string | null => value === null || typeof value === 'string';
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
-const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+const identifier = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
-const teachingStatus = (value: unknown): value is SummaryTeachingStatus =>
+const status = (value: unknown): value is SummaryStatus =>
   typeof value === 'string' && ['idle', 'generating', 'ready', 'failed'].includes(value);
+const score = (value: unknown): value is number | null =>
+  value === null || (count(value) && value <= 100);
 const grade = (value: unknown): value is keyof typeof gradeLabels =>
   typeof value === 'string' && Object.hasOwn(gradeLabels, value);
 
@@ -114,63 +132,97 @@ function isTranslationAttempt(value: unknown): value is SummaryTranslationAttemp
 
 function isSummaryWord(value: unknown): value is SummaryWord {
   if (!isRecord(value) || !count(value.topicId) || value.topicId === 0 || !identifier(value.word) || !strings(value.meanings) ||
-    typeof value.recorded !== 'boolean' || !isRecord(value.spelling) || !isRecord(value.listening) || !Array.isArray(value.translations)) return false;
-  const { spelling, listening } = value;
-  return nullableCount(spelling.attempts) && nullableCount(spelling.errors) && nullableBoolean(spelling.hintUsed) && nullableBoolean(spelling.hintedCorrect) &&
-    nullableBoolean(spelling.independentCorrect) && typeof spelling.skipped === 'boolean' && nullableString(spelling.skipReason) &&
+    typeof value.recorded !== 'boolean' || !isRecord(value.spelling) || !isRecord(value.listening) ||
+    !isRecord(value.translationStats) || !Array.isArray(value.translations) || !Array.isArray(value.collocations)) {
+    return false;
+  }
+
+  const { spelling, listening, translationStats } = value;
+
+  return nullableCount(spelling.attempts) && nullableCount(spelling.errors) && nullableBoolean(spelling.hintUsed) &&
+    nullableBoolean(spelling.hintedCorrect) && nullableBoolean(spelling.independentCorrect) &&
+    typeof spelling.skipped === 'boolean' && nullableString(spelling.skipReason) &&
     nullableCount(listening.attempts) && nullableCount(listening.errors) && nullableBoolean(listening.correct) &&
-    typeof listening.skipped === 'boolean' && nullableString(listening.skipReason) && value.translations.every((item) =>
-      isRecord(item) && identifier(item.collocationId) && typeof item.chinese === 'string' && typeof item.referenceEn === 'string' &&
-      nullableBoolean(item.hintUsed) && Array.isArray(item.attempts) && item.attempts.every(isTranslationAttempt));
+    typeof listening.skipped === 'boolean' && nullableString(listening.skipReason) &&
+    nullableCount(translationStats.attempts) && nullableCount(translationStats.errors) &&
+    value.collocations.every((item) => isRecord(item) && identifier(item.collocationId) &&
+      typeof item.phrase === 'string' && typeof item.chinese === 'string') &&
+    value.translations.every((item) => isRecord(item) && identifier(item.collocationId) && typeof item.chinese === 'string' &&
+      typeof item.referenceEn === 'string' && typeof item.hint === 'string' && nullableBoolean(item.hintUsed) &&
+      Array.isArray(item.attempts) && item.attempts.every(isTranslationAttempt));
 }
 
 function isEvidence(value: unknown): value is SummaryEvidence {
-  return isRecord(value) && identifier(value.id) && identifier(value.questionId) && count(value.topicId) && value.topicId > 0 && identifier(value.word) &&
-    ['translation', 'spelling', 'listening'].includes(String(value.kind)) && typeof value.answer === 'string' &&
-    typeof value.expectedAnswer === 'string' && typeof value.feedback === 'string' &&
+  return isRecord(value) && identifier(value.id) && identifier(value.questionId) && count(value.topicId) && value.topicId > 0 &&
+    identifier(value.word) && ['translation', 'spelling', 'listening'].includes(String(value.kind)) &&
+    typeof value.answer === 'string' && typeof value.expectedAnswer === 'string' && typeof value.feedback === 'string' &&
     (value.grade === null || grade(value.grade)) && nullableString(value.chinese);
 }
 
-function isTeachingCard(value: unknown): value is SummaryTeachingCard {
-  return isRecord(value) && identifier(value.id) && ['error', 'improvement'].includes(String(value.kind)) &&
-    ['grammar', 'collocation', 'meaning', 'spelling', 'expression'].includes(String(value.category)) &&
-    identifier(value.title) && identifier(value.explanation) && typeof value.reminder === 'string' &&
-    identifier(value.exampleEn) && identifier(value.exampleCn) && strings(value.evidenceIds) &&
-    value.evidenceIds.length > 0 && new Set(value.evidenceIds).size === value.evidenceIds.length && Array.isArray(value.examples) && value.examples.every((item) =>
+function isTranslationGroup(value: unknown): value is SummaryTranslationGroup {
+  return isRecord(value) && identifier(value.errorType) && identifier(value.rule) && strings(value.evidenceIds) &&
+    value.evidenceIds.length > 0 && new Set(value.evidenceIds).size === value.evidenceIds.length &&
+    Array.isArray(value.examples) && value.examples.length > 0 && value.examples.every((item) =>
       isRecord(item) && identifier(item.evidenceId) && identifier(item.correctedEn));
 }
 
 export function isStudySummary(value: unknown): value is StudySummary {
   if (!isRecord(value) || !identifier(value.sessionId) || !count(value.bookId) || value.bookId === 0 || !timestamp(value.completedAt) ||
-    !count(value.totalWords) || typeof value.incompleteRecords !== 'boolean' || !isRecord(value.metrics) ||
-    !Array.isArray(value.words) || !value.words.every(isSummaryWord) || value.words.length > value.totalWords ||
-    (!value.incompleteRecords && value.words.length !== value.totalWords) ||
-    !Array.isArray(value.evidence) || !value.evidence.every(isEvidence) || !isRecord(value.teaching)) return false;
-  const { metrics, teaching, words, evidence } = value;
+    !count(value.totalWords) || !isTopicIds(value.newTopicIds) || !isTopicIds(value.reviewTopicIds) ||
+    typeof value.incompleteRecords !== 'boolean' || !isRecord(value.metrics) || !Array.isArray(value.words) ||
+    !value.words.every(isSummaryWord) || value.words.length > value.totalWords ||
+    (!value.incompleteRecords && value.words.length !== value.totalWords) || !Array.isArray(value.evidence) ||
+    !value.evidence.every(isEvidence) || !isRecord(value.assessment) || !isRecord(value.suggestions)) {
+    return false;
+  }
+
+  const { metrics, assessment, suggestions, words, evidence } = value;
+
   if (!nullableCount(metrics.spellingErrors) || !nullableCount(metrics.listeningErrors) || !nullableCount(metrics.translationErrors) ||
-    !count(metrics.skippedStages) || !teachingStatus(teaching.status) || !Array.isArray(teaching.cards) ||
-    teaching.cards.length > 3 || !teaching.cards.every(isTeachingCard) || !nullableString(teaching.error) || !Array.isArray(teaching.strengths) ||
-    !teaching.strengths.every((item) => isRecord(item) && identifier(item.text) && strings(item.evidenceIds) && item.evidenceIds.length > 0)) return false;
-  const topics = new Set(words.map((word) => word.topicId));
-  const evidenceIds = new Set(evidence.map((item) => item.id));
-  if (topics.size !== words.length || evidenceIds.size !== evidence.length ||
-    evidence.some((item) => !topics.has(item.topicId)) || new Set(teaching.cards.map((item) => item.id)).size !== teaching.cards.length) return false;
-  const hasEvidence = (id: string) => evidenceIds.has(id);
+    !count(metrics.skippedStages) || !status(assessment.status) || !score(assessment.score) ||
+    !nullableString(assessment.evaluation) || !nullableString(assessment.error) || !status(suggestions.status) ||
+    !nullableString(suggestions.error) || !Array.isArray(suggestions.spellingSuggestions) ||
+    !suggestions.spellingSuggestions.every((item) => isRecord(item) && count(item.topicId) && item.topicId > 0 && identifier(item.advice)) ||
+    !Array.isArray(suggestions.translationGroups) || !suggestions.translationGroups.every(isTranslationGroup)) {
+    return false;
+  }
+
+  if (assessment.status === 'ready' ? assessment.score === null || !identifier(assessment.evaluation) :
+    assessment.score !== null || assessment.evaluation !== null) {
+    return false;
+  }
+
+  const topics = new Map(words.map((word) => [word.topicId, word]));
+  const sources = new Map(evidence.map((item) => [item.id, item]));
+  const spellingTopics = suggestions.spellingSuggestions.map((item) => item.topicId);
+  const groups = suggestions.translationGroups;
+
+  if (topics.size !== words.length || sources.size !== evidence.length || evidence.some((item) => !topics.has(item.topicId)) ||
+    new Set(spellingTopics).size !== spellingTopics.length ||
+    spellingTopics.some((topicId) => (topics.get(topicId)?.spelling.errors ?? 0) < 2) ||
+    new Set(groups.map((group) => group.errorType)).size !== groups.length) {
+    return false;
+  }
+
   return words.every((word) => word.translations.every((exercise) => exercise.attempts.every((attempt) => {
-    const source = evidence.find((item) => item.id === attempt.evidenceId);
+    const source = sources.get(attempt.evidenceId);
+
     return source?.kind === 'translation' && source.topicId === word.topicId && source.answer === attempt.answer &&
       source.grade === attempt.grade && source.questionId === `${word.topicId}:${exercise.collocationId}`;
-  }))) &&
-    teaching.cards.every((card) => card.evidenceIds.every(hasEvidence) &&
-      new Set(card.examples.map((example) => example.evidenceId)).size === card.examples.length &&
-      card.examples.every((example) => card.evidenceIds.includes(example.evidenceId))) &&
-    teaching.strengths.every((item) => item.evidenceIds.every(hasEvidence));
+  }))) && groups.every((group) => group.evidenceIds.every((id) => {
+    const source = sources.get(id);
+
+    return source?.kind === 'translation' && (source.grade === 'pattern_only' || source.grade === 'incorrect');
+  }) && new Set(group.examples.map((example) => example.evidenceId)).size === group.examples.length &&
+    group.examples.every((example) => group.evidenceIds.includes(example.evidenceId)));
 }
 
 export function isSummaryHistory(value: unknown): value is SummaryHistory {
   return isRecord(value) && nullableString(value.nextCursor) && Array.isArray(value.items) && value.items.every((item) =>
     isRecord(item) && identifier(item.sessionId) && count(item.bookId) && item.bookId > 0 && timestamp(item.completedAt) &&
-    count(item.totalWords) && teachingStatus(item.teachingStatus)) &&
+    count(item.totalWords) && status(item.assessmentStatus) && status(item.suggestionsStatus) && score(item.score) &&
+    nullableString(item.evaluation) && (item.assessmentStatus === 'ready' ? item.score !== null && identifier(item.evaluation) :
+      item.score === null && item.evaluation === null)) &&
     new Set(value.items.map((item) => item.sessionId)).size === value.items.length;
 }
 
@@ -180,40 +232,32 @@ export function formatSummaryTime(value: string): string {
   }).format(new Date(value));
 }
 
-export function summaryWordTags(word: SummaryWord): { text: string; tone?: 'good' | 'warning' }[] {
-  const tags: { text: string; tone?: 'good' | 'warning' }[] = [];
-  if (!word.recorded) tags.push({ text: '部分学习过程未记录' });
-  if (word.spelling.skipped) tags.push({ text: '拼写环节已跳过' });
-  else if (word.spelling.independentCorrect) {
-    tags.push({ text: word.spelling.errors ? `拼写重试 ${word.spelling.errors} 次后独立答对` : '拼写独立答对', tone: 'good' });
-  } else if (word.spelling.attempts === null) tags.push({ text: '拼写记录不足' });
-  if (word.spelling.hintUsed) tags.push({ text: '使用过拼写提示' });
-  if (word.spelling.hintedCorrect) tags.push({ text: '曾在提示后答对' });
-  const attempts = word.translations.flatMap((item) => item.attempts);
-  if (attempts.length) {
-    const finalGrades = word.translations.flatMap((item) => item.attempts.length ? [item.attempts[item.attempts.length - 1].grade] : []);
-    if (finalGrades.some((item) => item === 'incorrect' || item === 'pattern_only')) tags.push({ text: '翻译仍需留意', tone: 'warning' });
-    else if (finalGrades.some((item) => item === 'acceptable')) tags.push({ text: '翻译大致正确' });
-    else tags.push({ text: '翻译表达准确', tone: 'good' });
-    if (word.translations.some((item) => item.attempts.length > 1)) tags.push({ text: '修改后重新提交过' });
-  } else tags.push({ text: '翻译记录不足' });
-  if (word.translations.some((item) => item.hintUsed)) tags.push({ text: '使用过翻译提示' });
-  if (word.listening.skipped) tags.push({ text: '听辨环节已跳过' });
-  else if (word.listening.correct) tags.push({
-    text: word.listening.errors ? `听辨重试 ${word.listening.errors} 次后答对` : word.listening.attempts === 1 ? '听辨一次答对' : '听辨已答对', tone: 'good',
-  });
-  else if (word.listening.attempts === null) tags.push({ text: '听辨记录不足' });
-  return tags;
+export function formatSummaryAttempts(errors: number | null, attempts: number | null, skipped = false): string {
+  if (skipped) {
+    return '已跳过';
+  }
+
+  if (errors === null || attempts === null) {
+    return '未记录';
+  }
+
+  return `错 ${errors} / ${attempts} 次`;
 }
 
-export function summaryErrorWordCount(summary: StudySummary): { count: number; complete: boolean } {
-  const count = summary.words.filter((word) => (word.spelling.errors ?? 0) > 0 || (word.listening.errors ?? 0) > 0 ||
-    word.translations.some((exercise) => exercise.attempts.some((attempt) => attempt.grade === 'pattern_only' || attempt.grade === 'incorrect')) ||
-    summary.evidence.some((item) => item.topicId === word.topicId && (item.grade === 'pattern_only' || item.grade === 'incorrect'))).length;
-  return {
-    count,
-    complete: !summary.incompleteRecords && summary.words.every((word) => word.recorded &&
-      (word.spelling.skipped || word.spelling.errors !== null) && (word.listening.skipped || word.listening.errors !== null) &&
-      word.translations.every((exercise) => exercise.attempts.length > 0)),
-  };
+export function summaryHistoryStatus(item: SummaryHistoryItem): string {
+  const states = [item.assessmentStatus, item.suggestionsStatus];
+
+  if (states.every((state) => state === 'ready')) {
+    return '小结已完成';
+  }
+
+  if (states.includes('generating')) {
+    return '小结整理中';
+  }
+
+  if (states.includes('failed')) {
+    return '部分内容待重试';
+  }
+
+  return '待生成小结';
 }

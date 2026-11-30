@@ -1,36 +1,51 @@
-import { describe, expect, it } from 'vitest';
-import { formatSummaryTime, isStudySummary, isSummaryHistory, summaryErrorWordCount, summaryWordTags } from './learningSummary';
-import type { StudySummary } from './learningSummary';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { LearningAgentSummaryContent } from '../pages/LearningAgentSummary';
+import { formatSummaryAttempts, formatSummaryTime, isStudySummary, isSummaryHistory, summaryHistoryStatus } from './learningSummary';
+import type { StudySummary, SummaryHistoryItem } from './learningSummary';
+
+vi.mock('../stores/authStore', () => ({ useAuthStore: vi.fn() }));
+vi.mock('./learningAgentService', () => ({ learningAgentService: {} }));
 
 const fixture = (): StudySummary => ({
-  sessionId: 'session-1', bookId: 77, completedAt: '2026-11-30T14:00:00.000Z', totalWords: 1, incompleteRecords: false,
-  metrics: { spellingErrors: 0, listeningErrors: 0, translationErrors: 0, skippedStages: 0 },
+  sessionId: 'session-1', bookId: 77, completedAt: '2026-11-30T14:00:00.000Z', totalWords: 1,
+  newTopicIds: [3], reviewTopicIds: [], incompleteRecords: false,
+  metrics: { spellingErrors: 2, listeningErrors: 0, translationErrors: 1, skippedStages: 0 },
   words: [{
     topicId: 3, word: 'avoid', meanings: ['避免'], recorded: true,
-    spelling: { attempts: 1, errors: 0, hintUsed: false, hintedCorrect: false, independentCorrect: true, skipped: false, skipReason: null },
+    collocations: [{ collocationId: 'u1', phrase: 'avoid doing', chinese: '避免做某事' }],
+    spelling: { attempts: 3, errors: 2, hintUsed: false, hintedCorrect: false, independentCorrect: true, skipped: false, skipReason: null },
     listening: { attempts: 1, errors: 0, correct: true, skipped: false, skipReason: null },
-    translations: [{ collocationId: 'u1', chinese: '她避免开车。', referenceEn: 'She avoids driving.', hintUsed: false, attempts: [{
-      evidenceId: 'e1', answer: 'She avoid driving.', grade: 'acceptable', feedback: '动词应使用第三人称单数。', suggestedEn: 'She avoids driving.',
-    }] }],
+    translationStats: { attempts: 1, errors: 1 },
+    translations: [{ collocationId: 'u1', chinese: '她避免开车。', referenceEn: 'She avoids driving.', hint: 'avoid 后接动名词',
+      hintUsed: false, attempts: [{
+        evidenceId: 'e1', answer: 'She avoids to drive.', grade: 'incorrect', feedback: 'avoid 后应接动名词。', suggestedEn: 'She avoids driving.',
+      }] }],
   }],
   evidence: [{
-    id: 'e1', questionId: '3:u1', topicId: 3, word: 'avoid', kind: 'translation', answer: 'She avoid driving.', expectedAnswer: 'She avoids driving.',
-    feedback: '动词应使用第三人称单数。', grade: 'acceptable', chinese: '她避免开车。',
+    id: 'e1', questionId: '3:u1', topicId: 3, word: 'avoid', kind: 'translation', answer: 'She avoids to drive.',
+    expectedAnswer: 'She avoids driving.', feedback: 'avoid 后应接动名词。', grade: 'incorrect', chinese: '她避免开车。',
   }],
-  teaching: { status: 'ready', error: null, strengths: [], cards: [{
-    id: 'subject-verb', kind: 'error', category: 'grammar', title: '主谓一致', explanation: '一般现在时肯定句中，第三人称单数主语的实义动词使用三单形式。',
-    reminder: '遇到 does 或情态动词时使用原形。', exampleEn: 'He avoids coffee.', exampleCn: '他不喝咖啡。',
-    evidenceIds: ['e1'], examples: [{ evidenceId: 'e1', correctedEn: 'She avoids driving.' }],
-  }] },
+  assessment: { status: 'ready', score: 82, evaluation: '这次掌握了常见词义，继续留意拼写与动名词搭配。', error: null },
+  suggestions: { status: 'ready', error: null, spellingSuggestions: [{ topicId: 3, advice: '把 avoid 分成 a + void，分段回想后再连起来拼写。' }],
+    translationGroups: [{ errorType: '动词搭配', rule: 'avoid 后接动词时，使用动名词形式。', evidenceIds: ['e1'],
+      examples: [{ evidenceId: 'e1', correctedEn: 'She avoids driving.' }] }],
+  },
+});
+
+const historyItem = (): SummaryHistoryItem => ({
+  sessionId: 'session-1', bookId: 77, completedAt: '2026-11-30T14:00:00Z', totalWords: 1,
+  assessmentStatus: 'ready', suggestionsStatus: 'ready', score: 82, evaluation: '继续留意动名词搭配。',
 });
 
 describe('learning summary validation', () => {
-  it('accepts a complete summary and cursor history with documented identities', () => {
+  it('accepts a complete report and saved assessment history', () => {
     expect(isStudySummary(fixture())).toBe(true);
-    expect(isSummaryHistory({ items: [{ sessionId: 'session-1', bookId: 77, completedAt: '2026-11-30T14:00:00Z', totalWords: 1, teachingStatus: 'ready' }], nextCursor: 'opaque' })).toBe(true);
+    expect(isSummaryHistory({ items: [historyItem()], nextCursor: 'opaque' })).toBe(true);
   });
 
-  it('accepts missing old word snapshots only when records are explicitly incomplete', () => {
+  it('accepts missing word snapshots only when records are explicitly incomplete', () => {
     const summary = fixture();
     summary.totalWords = 2;
     expect(isStudySummary(summary)).toBe(false);
@@ -43,86 +58,130 @@ describe('learning summary validation', () => {
   it.each(['topic', 'kind', 'answer', 'grade', 'question'])('rejects a translation evidence %s mismatch', (field) => {
     const summary = fixture();
     const evidence = summary.evidence[0];
-    if (field === 'topic') evidence.topicId = 99;
-    if (field === 'kind') evidence.kind = 'spelling';
-    if (field === 'answer') evidence.answer = 'Unrelated answer.';
-    if (field === 'grade') evidence.grade = 'perfect';
-    if (field === 'question') evidence.questionId = '3:other';
+
+    if (field === 'topic') {
+      evidence.topicId = 99;
+    }
+
+    if (field === 'kind') {
+      evidence.kind = 'spelling';
+    }
+
+    if (field === 'answer') {
+      evidence.answer = 'Unrelated answer.';
+    }
+
+    if (field === 'grade') {
+      evidence.grade = 'perfect';
+    }
+
+    if (field === 'question') {
+      evidence.questionId = '3:other';
+    }
+
+
     expect(isStudySummary(summary)).toBe(false);
   });
 
-  it('rejects invented sources, examples outside the card, repeated cards and too many cards', () => {
+  it('requires an atomic score and evaluation, including a valid zero score', () => {
     const summary = fixture();
-    summary.teaching.cards[0].evidenceIds = ['invented'];
+    summary.assessment.score = 0;
+    expect(isStudySummary(summary)).toBe(true);
+    summary.assessment.score = 101;
     expect(isStudySummary(summary)).toBe(false);
-    const outside = fixture();
-    outside.evidence.push({ ...outside.evidence[0], id: 'e2' });
-    outside.teaching.cards[0].examples[0].evidenceId = 'e2';
-    expect(isStudySummary(outside)).toBe(false);
-    const repeated = fixture();
-    repeated.teaching.cards.push(repeated.teaching.cards[0]);
-    expect(isStudySummary(repeated)).toBe(false);
-    const excessive = fixture();
-    excessive.teaching.cards = Array.from({ length: 4 }, (_, index) => ({ ...excessive.teaching.cards[0], id: `card-${index}` }));
-    expect(isStudySummary(excessive)).toBe(false);
+    summary.assessment = { status: 'failed', score: null, evaluation: null, error: '稍后重试' };
+    expect(isStudySummary(summary)).toBe(true);
+    summary.assessment.score = 82;
+    expect(isStudySummary(summary)).toBe(false);
   });
 
-  it('rejects invalid dates, negative counts and duplicate history entries', () => {
+  it('rejects spelling advice below the two-error threshold and duplicate words', () => {
+    const summary = fixture();
+    summary.words[0].spelling.errors = 1;
+    expect(isStudySummary(summary)).toBe(false);
+    summary.words[0].spelling.errors = 2;
+    summary.suggestions.spellingSuggestions.push(summary.suggestions.spellingSuggestions[0]);
+    expect(isStudySummary(summary)).toBe(false);
+  });
+
+  it('rejects invented sources, acceptable feedback, duplicate groups and examples outside their group', () => {
+    const invented = fixture();
+    invented.suggestions.translationGroups[0].evidenceIds = ['invented'];
+    expect(isStudySummary(invented)).toBe(false);
+    const acceptable = fixture();
+    acceptable.evidence[0].grade = 'acceptable';
+    acceptable.words[0].translations[0].attempts[0].grade = 'acceptable';
+    expect(isStudySummary(acceptable)).toBe(false);
+    const repeated = fixture();
+    repeated.suggestions.translationGroups.push(repeated.suggestions.translationGroups[0]);
+    expect(isStudySummary(repeated)).toBe(false);
+    const outside = fixture();
+    outside.suggestions.translationGroups[0].examples[0].evidenceId = 'outside';
+    expect(isStudySummary(outside)).toBe(false);
+  });
+
+  it('rejects invalid dates, counts, identity lists and duplicate history entries', () => {
     expect(isStudySummary({ ...fixture(), completedAt: 'not a date' })).toBe(false);
     const summary = fixture();
-    summary.words[0].spelling.errors = -1;
+    summary.words[0].translationStats.errors = -1;
     expect(isStudySummary(summary)).toBe(false);
-    const item = { sessionId: 'same', bookId: 77, completedAt: '2026-11-30T14:00:00Z', totalWords: 1, teachingStatus: 'idle' };
-    expect(isSummaryHistory({ items: [item, item], nextCursor: null })).toBe(false);
+    expect(isStudySummary({ ...fixture(), newTopicIds: [3, 3] })).toBe(false);
+    expect(isSummaryHistory({ items: [historyItem(), historyItem()], nextCursor: null })).toBe(false);
+    expect(isSummaryHistory({ items: [{ ...historyItem(), score: null }], nextCursor: null })).toBe(false);
   });
 });
 
 describe('learning summary presentation', () => {
-  it('distinguishes using a hint, answering with a hint and independently answering correctly', () => {
-    const word = fixture().words[0];
-    word.spelling.hintUsed = true;
-    let labels = summaryWordTags(word).map((item) => item.text);
-    expect(labels).toContain('使用过拼写提示');
-    expect(labels).not.toContain('曾在提示后答对');
-    word.spelling.hintedCorrect = true;
-    word.spelling.errors = 2;
-    labels = summaryWordTags(word).map((item) => item.text);
-    expect(labels).toContain('曾在提示后答对');
-    expect(labels).toContain('拼写重试 2 次后独立答对');
+  it('shows three concise sections, word meanings, collocations and error counts without answer history', () => {
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary: fixture() }));
+    expect(markup).toContain('这次学得怎么样');
+    expect(markup).toContain('学习了什么');
+    expect(markup).toContain('接下来注意什么');
+    expect(markup).toContain('82');
+    expect(markup).toContain('避免');
+    expect(markup).toContain('avoid doing');
+    expect(markup).toContain('错 2 / 3 次');
+    expect(markup).toContain('She avoids driving.');
+    expect(markup).not.toContain('答题过程');
+    expect(markup).not.toContain('首次提交');
+    expect(markup).not.toContain('查看依据');
+    expect(markup).not.toContain('换个句子看看');
   });
 
-  it('preserves known skips and saved translation feedback in partially recorded words', () => {
-    const word = fixture().words[0];
-    word.recorded = false;
-    word.spelling.skipped = true;
-    word.listening.attempts = null;
-    word.listening.errors = null;
-    word.listening.correct = true;
-    const labels = summaryWordTags(word).map((item) => item.text);
-    expect(labels).toContain('部分学习过程未记录');
-    expect(labels).toContain('拼写环节已跳过');
-    expect(labels).toContain('翻译大致正确');
-    expect(labels).toContain('听辨已答对');
-    expect(labels).not.toContain('听辨一次答对');
-  });
-
-  it('counts words with any historical counted error, and does not count acceptable grammar feedback', () => {
+  it('shows zero scores and preserves a completed assessment when suggestions fail', () => {
     const summary = fixture();
-    expect(summaryErrorWordCount(summary)).toEqual({ count: 0, complete: true });
-    const exercise = summary.words[0].translations[0];
-    exercise.attempts = [{ ...exercise.attempts[0], grade: 'incorrect' }, { ...exercise.attempts[0], evidenceId: 'last', grade: 'perfect' }];
-    expect(summaryErrorWordCount(summary)).toEqual({ count: 1, complete: true });
-    summary.incompleteRecords = true;
-    expect(summaryErrorWordCount(summary)).toEqual({ count: 1, complete: false });
+    summary.assessment.score = 0;
+    summary.suggestions = { status: 'failed', spellingSuggestions: [], translationGroups: [], error: '学习建议暂时生成失败' };
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary, onRetry: () => undefined }));
+    expect(markup).toContain('本次学习评分 0 分');
+    expect(markup).toContain(summary.assessment.evaluation);
+    expect(markup).toContain('重新生成建议');
+    expect(markup).not.toContain('重新生成评价');
   });
 
-  it('keeps confirmed spelling mistakes in the lower bound when aggregate history is incomplete', () => {
+  it('folds additional same-category correction examples and renders the rule only once', () => {
     const summary = fixture();
-    summary.incompleteRecords = true;
-    summary.words[0].recorded = false;
-    summary.words[0].spelling.errors = null;
-    summary.evidence.push({ ...summary.evidence[0], id: 'spelling-error', questionId: '3:spelling', kind: 'spelling', grade: 'incorrect' });
-    expect(summaryErrorWordCount(summary)).toEqual({ count: 1, complete: false });
+    summary.evidence.push({ ...summary.evidence[0], id: 'e2', questionId: '3:u2', answer: 'I avoid to swim.' });
+    const group = summary.suggestions.translationGroups[0];
+    group.evidenceIds.push('e2');
+    group.examples.push({ evidenceId: 'e2', correctedEn: 'I avoid swimming.' });
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain('还有 1 句同类问题');
+    expect(markup).toContain('<details');
+    expect(markup).not.toContain('<details open');
+    expect(markup.split(group.rule)).toHaveLength(2);
+  });
+
+  it('distinguishes skipped, unrecorded and recorded error counts', () => {
+    expect(formatSummaryAttempts(0, 1)).toBe('错 0 / 1 次');
+    expect(formatSummaryAttempts(null, null)).toBe('未记录');
+    expect(formatSummaryAttempts(null, null, true)).toBe('已跳过');
+  });
+
+  it('summarizes partial statuses without hiding successful assessment text', () => {
+    expect(summaryHistoryStatus(historyItem())).toBe('小结已完成');
+    expect(summaryHistoryStatus({ ...historyItem(), suggestionsStatus: 'failed' })).toBe('部分内容待重试');
+    expect(summaryHistoryStatus({ ...historyItem(), suggestionsStatus: 'generating' })).toBe('小结整理中');
   });
 
   it('formats completed times in the user timezone', () => {

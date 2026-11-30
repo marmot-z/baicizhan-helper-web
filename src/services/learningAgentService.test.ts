@@ -42,14 +42,24 @@ const studySnapshot = {
 };
 
 const summarySnapshot = {
-  sessionId: 'study-session', bookId: 77, completedAt: '2026-11-30T14:00:00.000Z', totalWords: 1, incompleteRecords: true,
+  sessionId: 'study-session', bookId: 77, completedAt: '2026-11-30T14:00:00.000Z', totalWords: 1,
+  newTopicIds: [3], reviewTopicIds: [], incompleteRecords: true,
   metrics: { spellingErrors: null, listeningErrors: null, translationErrors: null, skippedStages: 1 },
   words: [{
-    topicId: 3, word: 'avoid', meanings: ['避免'], recorded: false,
+    topicId: 3, word: 'avoid', meanings: ['避免'], collocations: [], recorded: false,
     spelling: { attempts: null, errors: null, hintUsed: null, hintedCorrect: null, independentCorrect: null, skipped: true, skipReason: 'missing_resource' },
-    listening: { attempts: null, errors: null, correct: null, skipped: false, skipReason: null }, translations: [],
+    listening: { attempts: null, errors: null, correct: null, skipped: false, skipReason: null },
+    translationStats: { attempts: null, errors: null }, translations: [],
   }],
-  evidence: [], teaching: { status: 'idle', cards: [], strengths: [], error: null },
+  evidence: [],
+  assessment: { status: 'idle', score: null, evaluation: null, error: null },
+  suggestions: { status: 'idle', spellingSuggestions: [], translationGroups: [], error: null },
+};
+
+const completedSummary = {
+  ...summarySnapshot,
+  assessment: { status: 'ready', score: 86, evaluation: '这轮学习表现稳定，继续保持。', error: null },
+  suggestions: { status: 'ready', spellingSuggestions: [], translationGroups: [], error: null },
 };
 
 describe('learning route streaming service', () => {
@@ -311,7 +321,8 @@ describe('learning route streaming service', () => {
     expect(get).toHaveBeenLastCalledWith('/agent/profile/study-summaries/study-session', { baseURL: '/', signal });
     get.mockResolvedValueOnce({ code: 200, success: true, data: { ...summarySnapshot, sessionId: 'other' } });
     await expect(learningAgentService.getStudySummary('study-session', signal)).rejects.toThrow('小结格式异常');
-    const historyItem = { sessionId: 'study-session', bookId: 77, completedAt: summarySnapshot.completedAt, totalWords: 1, teachingStatus: 'idle' };
+    const historyItem = { sessionId: 'study-session', bookId: 77, completedAt: summarySnapshot.completedAt, totalWords: 1,
+      assessmentStatus: 'idle', suggestionsStatus: 'idle', score: null, evaluation: null };
     get.mockResolvedValueOnce({ code: 200, success: true, data: { items: [historyItem], nextCursor: null } });
     await expect(learningAgentService.getStudySummaryHistory(77, 'opaque+/=', signal)).resolves.toMatchObject({ items: [historyItem] });
     expect(get).toHaveBeenLastCalledWith('/agent/profile/study-summaries?bookId=77&cursor=opaque%2B%2F%3D', { baseURL: '/', signal });
@@ -321,33 +332,81 @@ describe('learning route streaming service', () => {
     await expect(learningAgentService.getStudySummaryHistory(77, 'same-cursor', signal)).rejects.toThrow('列表格式异常');
   });
 
-  it('generates or subscribes to teaching through an authenticated summary stream', async () => {
-    const ready = { ...summarySnapshot, teaching: { status: 'ready', cards: [], strengths: [], error: null } };
-    const fetch = vi.fn(async () => sse(frame('progress', { summary: { ...summarySnapshot, teaching: { ...summarySnapshot.teaching, status: 'generating' } } }) + frame('done', { summary: ready })));
+  it.each(['assessment', 'suggestions'] as const)('keeps reading until both parts settle when %s finishes first', async (first) => {
+    const pending = {
+      ...summarySnapshot,
+      assessment: { ...summarySnapshot.assessment, status: 'generating' },
+      suggestions: { ...summarySnapshot.suggestions, status: 'generating' },
+    };
+    const partial = { ...pending, [first]: completedSummary[first] };
+    const fetch = vi.fn(async () => sse(
+      frame('progress', { summary: pending }) + frame('progress', { summary: partial }) + frame('done', { summary: completedSummary }),
+    ));
     vi.stubGlobal('fetch', fetch);
     const progress = vi.fn();
-    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).resolves.toEqual(ready);
-    expect(progress).toHaveBeenCalledOnce();
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).resolves.toEqual(completedSummary);
+    expect(progress).toHaveBeenCalledTimes(2);
+    expect(progress).toHaveBeenLastCalledWith(partial);
     const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(path).toBe('/agent/profile/study-summaries/study-session/generate');
     expect(init.headers).toMatchObject({ access_token: 'current-token' });
     expect(JSON.parse(String(init.body))).toEqual({});
-    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: { ...ready, sessionId: 'other-session' } }))));
-    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).rejects.toThrow('小结格式异常');
-    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('progress', { summary: summarySnapshot }))));
-    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, progress)).rejects.toThrow('连接已中断');
   });
 
-  it.each(['idle', 'generating', 'failed'])('rejects summary completion while teaching is %s', async (status) => {
-    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', {
-      summary: { ...summarySnapshot, teaching: { ...summarySnapshot.teaching, status } },
-    }))));
+  it('returns partial success without discarding the saved score and evaluation', async () => {
+    const partial = { ...completedSummary, suggestions: { ...summarySnapshot.suggestions, status: 'failed', error: '建议生成失败' } };
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: partial }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).resolves.toEqual(partial);
+    expect(auth.logout).not.toHaveBeenCalled();
+  });
+
+  it('retries a specified part and permits the untouched part to remain idle', async () => {
+    const result = { ...summarySnapshot, suggestions: completedSummary.suggestions };
+    const fetch = vi.fn(async () => sse(frame('done', { summary: result })));
+    vi.stubGlobal('fetch', fetch);
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined, 'suggestions'))
+      .resolves.toEqual(result);
+    expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ part: 'suggestions' });
+  });
+
+  it('accepts settled failures and a no-target response, and rejects wrong identity or a truncated stream', async () => {
+    const failed = {
+      ...summarySnapshot,
+      assessment: { ...summarySnapshot.assessment, status: 'failed', error: '评价失败' },
+      suggestions: { ...summarySnapshot.suggestions, status: 'failed', error: '建议失败' },
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: failed }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).resolves.toEqual(failed);
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: summarySnapshot }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).resolves.toEqual(summarySnapshot);
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: { ...completedSummary, sessionId: 'other-session' } }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).rejects.toThrow('小结格式异常');
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('progress', { summary: completedSummary }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).rejects.toThrow('连接已中断');
+  });
+
+  it.each(['assessment', 'suggestions'] as const)('rejects completion while %s is still generating', async (part) => {
+    const summary = { ...completedSummary, [part]: { ...summarySnapshot[part], status: 'generating' } };
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary }))));
     await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined))
       .rejects.toThrow('尚未生成完成');
     expect(auth.logout).not.toHaveBeenCalled();
   });
 
-  it('preserves login on teaching failures, requires confirmed 401 to log out, and cancels on account change', async () => {
+  it('rejects a started part that regresses to idle before completion', async () => {
+    const progress = { ...summarySnapshot, assessment: { ...summarySnapshot.assessment, status: 'generating' } };
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('progress', { summary: progress }) + frame('done', { summary: summarySnapshot }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined))
+      .rejects.toThrow('尚未生成完成');
+  });
+
+  it('rejects a targeted retry that never started', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { summary: summarySnapshot }))));
+    await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined, 'assessment'))
+      .rejects.toThrow('尚未生成完成');
+  });
+
+  it('preserves login on summary failures, requires confirmed 401 to log out, and cancels on account change', async () => {
     for (const code of [403, 409, 429, 502]) {
       vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code, message: '稍后重试' }))));
       await expect(learningAgentService.generateStudySummary('study-session', new AbortController().signal, () => undefined)).rejects.toMatchObject({ code });

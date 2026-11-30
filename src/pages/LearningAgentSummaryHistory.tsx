@@ -3,14 +3,10 @@ import { Link } from 'react-router-dom';
 import { accountSession } from '../services/accountSession';
 import { learningAgentService } from '../services/learningAgentService';
 import type { LearningAgentProfile } from '../services/learningAgentService';
-import { formatSummaryTime } from '../services/learningSummary';
-import type { SummaryHistoryItem, SummaryTeachingStatus } from '../services/learningSummary';
+import { formatSummaryTime, summaryHistoryStatus } from '../services/learningSummary';
+import type { SummaryHistoryItem } from '../services/learningSummary';
 import { useAuthStore } from '../stores/authStore';
 import styles from './LearningAgentSummary.module.css';
-
-const teachingLabels: Record<SummaryTeachingStatus, string> = {
-  idle: '学习记录已保存', generating: '小教学整理中', ready: '小教学已整理', failed: '小教学待重试',
-};
 
 export default function LearningAgentSummaryHistory() {
   const accountVersion = useAuthStore(accountSession.getVersion);
@@ -80,7 +76,7 @@ function SummaryHistoryPage() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <div><span className={styles.eyebrow}>英语学习 Agent</span><h1>历史学习小结</h1></div>
+        <h1>历史学习小结</h1>
         <Link to="/page/learning-agent">返回 Agent 首页</Link>
       </header>
       {loading ? <p role="status">正在加载历史小结…</p> : error ? (
@@ -90,12 +86,8 @@ function SummaryHistoryPage() {
         </div>
       ) : (
         <section className={styles.card} aria-labelledby="summary-history-title">
-          <div className={styles.sectionHeading}>
-            <div>
-              <h2 id="summary-history-title">{profile?.book?.name ?? (profile ? `词书 #${profile.bookId}` : '还未选择词书')}</h2>
-              <p>按完成时间排列，每轮学习的小结都保存在这里。</p>
-            </div>
-          </div>
+          <h2 id="summary-history-title">{profile?.book?.name ?? (profile ? `词书 #${profile.bookId}` : '还未选择词书')}</h2>
+          <p>按完成时间排列，每轮学习的小结都保存在这里。</p>
           {!items.length && <p className={styles.muted}>{profile ? '这本词书还没有已完成的学习批次。完成一轮新词学习后，就可以在这里回顾。' : '先返回 Agent 首页选择词书，开始一轮学习。'}</p>}
           <ul className={styles.historyList}>
             {items.map((item) => (
@@ -105,7 +97,8 @@ function SummaryHistoryPage() {
                     <h2><time dateTime={item.completedAt}>{formatSummaryTime(item.completedAt)}</time></h2>
                     <span>查看小结 →</span>
                   </div>
-                  <p>完成 {item.totalWords} 个新词 · {teachingLabels[item.teachingStatus]}</p>
+                  <p>学习 {item.totalWords} 词{item.score !== null && ` · ${item.score} 分`} · {summaryHistoryStatus(item)}</p>
+                  {item.evaluation && <p className={styles.historyEvaluation}>{item.evaluation}</p>}
                 </Link>
               </li>
             ))}
