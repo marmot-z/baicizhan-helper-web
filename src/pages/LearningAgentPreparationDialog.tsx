@@ -1,23 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { learningAgentService } from '../services/learningAgentService';
 import type { LearningAgentProfile } from '../services/learningAgentService';
-import type { LearningPreparationResult, LearningPreparationUpdate, PreparedLearningWord } from '../services/learningPreparation';
+import type { LearningPreparationResult, LearningPreparationUpdate } from '../services/learningPreparation';
 import shared from './LearningAgent.module.css';
 import styles from './LearningAgentPreparationDialog.module.css';
 
-const stages = { loading_details: '加载当前词资料', generating: 'AI 正在生成当前词学习内容', saving: '校验并保存当前词内容' };
+const stages = { loading_details: '正在加载单词资料…', generating: '正在生成学习内容…', saving: '即将准备就绪…' };
 
 interface View {
-  topicIds: number[];
-  words: Record<number, PreparedLearningWord>;
-  failures: Record<number, string>;
+  topicIds: number[] | null;
   progress: Extract<LearningPreparationUpdate, { type: 'progress' }> | null;
   result: LearningPreparationResult | null;
   error: string;
   busy: boolean;
 }
 
-const initialView: View = { topicIds: [], words: {}, failures: {}, progress: null, result: null, error: '', busy: true };
+const initialView: View = { topicIds: null, progress: null, result: null, error: '', busy: true };
 
 export default function LearningAgentPreparationDialog({
   profile,
@@ -36,10 +34,7 @@ export default function LearningAgentPreparationDialog({
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
-    return () => {
-      element?.querySelectorAll('audio').forEach((audio) => audio.pause());
-      element?.close();
-    };
+    return () => element?.close();
   }, []);
 
   useEffect(() => {
@@ -51,12 +46,9 @@ export default function LearningAgentPreparationDialog({
         setView(initialView);
         return learningAgentService.prepareWords({ bookId, bookRevision }, controller.signal, (event) => {
           if (controller.signal.aborted) return;
-          setView((previous) => {
-            if (event.type === 'selected') return { ...previous, topicIds: event.topicIds };
-            if (event.type === 'progress') return { ...previous, progress: event };
-            if (event.type === 'word_ready') return { ...previous, words: { ...previous.words, [event.word.topicId]: event.word } };
-            return { ...previous, failures: { ...previous.failures, [event.topicId]: event.message } };
-          });
+          if (event.type === 'selected') setView((previous) => ({ ...previous, topicIds: event.topicIds }));
+          else if (event.type === 'progress') setView((previous) => ({ ...previous, progress: event }));
+          else if (event.type === 'word_error') setView((previous) => ({ ...previous, error: event.message }));
         });
       })
       .then((result) => {
@@ -72,90 +64,48 @@ export default function LearningAgentPreparationDialog({
     return () => controller.abort();
   }, [bookId, bookRevision, dailyNew, dailyReview, attempt, onReady]);
 
-  const title = view.busy ? '准备学习单词' : view.result?.readyToStudy ? '可以开始学习了' : '学习单词尚未准备好';
-  const counted = view.progress && view.progress.stage !== 'generating';
-  const preparingTopicId = view.topicIds.find((topicId) => !view.words[topicId]);
+  const noWords = view.result?.topicIds.length === 0;
+  const failed = !view.busy && !noWords && !view.result?.readyToStudy;
+  const title = view.busy ? '正在准备学习' : noWords ? '暂无学习单词' : failed ? '准备失败' : '准备就绪';
+  const bookName = profile.book?.name ?? `词书 #${bookId}`;
+  let message = '学习内容已准备好，即将进入学习。';
+  if (noWords) message = dailyNew === 0 ? '每日新学为 0，暂无新词需要准备。' : '当前学习路线已学完。';
+  else if (failed) message = view.error || '学习内容暂时无法准备，请重试。';
   return (
     <dialog
       ref={dialog}
       className={`${shared.bookPicker} ${styles.dialog}`}
       aria-labelledby="agent-preparation-title"
+      aria-describedby="agent-preparation-overview"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
     >
-      <h2 className={shared.pickerTitle} id="agent-preparation-title">
+      <h2 className={styles.title} id="agent-preparation-title">
         {title}
       </h2>
-      <div className={styles.body}>
-        <p className={styles.muted}>
-          {profile.book?.name ?? `词书 #${bookId}`} · 每日新学 {dailyNew} 词
-        </p>
-        {view.topicIds.length > 0 && (
-          <p className={styles.muted}>已选定 {view.topicIds.length} 词，当前词就绪后即可开始，其余单词会在学习时逐词准备。</p>
-        )}
-        {view.busy && (
-          <div className={shared.routeStatus} role="status">
-            <div className={shared.routeStatusHeading}>
-              <span className={shared.routeSpinner} aria-hidden="true" />
-              {view.progress ? stages[view.progress.stage] : '正在选择未学单词'}
-            </div>
-            <progress
-              aria-label="准备学习单词进度"
-              value={counted ? view.progress?.completed : undefined}
-              max={counted ? Math.max(1, view.progress?.total ?? 0) : 1}
-            />
-            {counted && (
-              <p>
-                {view.progress?.completed} / {view.progress?.total} 词
-              </p>
-            )}
-          </div>
-        )}
-        {view.error && (
-          <p className={shared.pickerError} role="alert">
-            {view.error}
-          </p>
-        )}
-        {view.result && (
-          <p role="status">
-            {!view.result.topicIds.length
-              ? dailyNew === 0
-                ? '每日新学为 0，未准备新词。'
-                : '当前学习路线已学完。'
-              : view.result.readyToStudy
-                ? '当前词已准备好，即将开始学习。'
-                : '当前词尚未准备好，请重试加载。'}
-          </p>
-        )}
-        <div className={styles.words}>
-          {view.topicIds.map((topicId, index) => {
-            const word = view.words[topicId];
-            return word ? (
-              <div className={styles.word} key={topicId}>
-                <p>
-                  {index + 1}. <strong lang="en">{word.details.word}</strong> · 已准备
-                </p>
-              </div>
-            ) : (
-              <div className={styles.word} key={topicId}>
-                <p className={styles.placeholder}>
-                  {index + 1}. 单词 #{topicId} ·{' '}
-                  {view.failures[topicId] ?? (topicId === preparingTopicId ? (view.busy ? '准备中…' : '尚未准备完成') : '学习时准备')}
-                </p>
-              </div>
-            );
-          })}
+      <p className={styles.overview} id="agent-preparation-overview">
+        <span className={styles.bookName} title={bookName}>{bookName}</span>
+        {Boolean(view.topicIds?.length) && <span className={styles.wordCount}>· 本次 {view.topicIds?.length} 词</span>}
+      </p>
+      {view.busy ? (
+        <div className={styles.status} role="status">
+          <span className={shared.routeSpinner} aria-hidden="true" />
+          <span>{view.progress ? stages[view.progress.stage] : '正在选择单词…'}</span>
         </div>
-      </div>
-      <div className={shared.pickerActions}>
-        <button type="button" className={shared.secondaryAction} onClick={onClose}>
-          {view.busy ? '取消准备' : '关闭'}
+      ) : (
+        <p className={`${styles.message} ${failed ? styles.error : ''}`} role={failed ? 'alert' : 'status'}>
+          {message}
+        </p>
+      )}
+      <div className={styles.actions}>
+        <button type="button" className={styles.cancel} onClick={onClose}>
+          {view.busy ? '取消' : '关闭'}
         </button>
-        {!view.busy && !view.result?.readyToStudy && view.result?.topicIds.length !== 0 && (
+        {failed && (
           <button type="button" className={shared.primaryAction} onClick={() => setAttempt((value) => value + 1)}>
-            重试加载
+            重试
           </button>
         )}
       </div>

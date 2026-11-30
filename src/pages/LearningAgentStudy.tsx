@@ -454,8 +454,15 @@ function StudyPage() {
                         {lessonAudio.message}
                       </p>
                     )}
-                    <button className={styles.primary} disabled={disabled} onClick={() => act({ type: 'next' })}>
-                      学习常见搭配
+                    <button
+                      type="button"
+                      className={styles.primary}
+                      aria-label="学习常见搭配"
+                      title="学习常见搭配"
+                      disabled={disabled}
+                      onClick={() => act({ type: 'next' })}
+                    >
+                      <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
                     </button>
                   </div>
                 )}
