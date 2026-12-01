@@ -1,32 +1,65 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faCheck, faHeadphones, faLanguage, faPen } from '@fortawesome/free-solid-svg-icons';
 import { accountSession } from '../services/accountSession';
 import { learningAgentService } from '../services/learningAgentService';
-import { formatSummaryAttempts, formatSummaryTime } from '../services/learningSummary';
+import { formatSummaryTime, MAX_TRANSLATION_SUGGESTIONS } from '../services/learningSummary';
 import type {
   StudySummary, SummaryEvidence, SummaryPart, SummaryStatus, SummaryTranslationGroup, SummaryWord,
 } from '../services/learningSummary';
 import { useAuthStore } from '../stores/authStore';
 import styles from './LearningAgentSummary.module.css';
+import { AnnotatedTranslation } from '../components/study/AnnotatedTranslation';
+import { exportLearningSummaryPdf } from '../utils/learningSummaryPdf';
 
-function WordOverview({ word }: { word: SummaryWord }) {
+const skillIcons = { listening: faHeadphones, translation: faLanguage, spelling: faPen };
+const skillLabels = { listening: '听写', translation: '翻译', spelling: '拼写' };
+
+function SummaryErrorCount({ kind, errors, attempts, skipped = false }: {
+  kind: keyof typeof skillIcons;
+  errors: number | null;
+  attempts: number | null;
+  skipped?: boolean;
+}) {
+  const recorded = errors !== null && attempts !== null;
+  const correct = !skipped && recorded && errors === 0;
+  const text = skipped ? '已跳过' : !recorded ? '未记录' : `${errors} 次`;
+  const result = correct ? '全部正确' : skipped || !recorded ? text : `错误${errors}次`;
+  const description = `${skillLabels[kind]}${result}`;
+
   return (
-    <li className={styles.word}>
-      <div className={styles.wordHeading}>
+    <span className={styles.errorCount} role="img" aria-label={description} title={description}>
+      <FontAwesomeIcon icon={skillIcons[kind]} className={styles.skillIcon} aria-hidden="true" />
+      {correct ? (
+        <FontAwesomeIcon icon={faCheck} className={styles.correctIcon} aria-hidden="true" />
+      ) : <span aria-hidden="true">{text}</span>}
+    </span>
+  );
+}
+
+function WordRow({ word }: { word: SummaryWord }) {
+  return (
+    <tr>
+      <th scope="row" className={styles.wordCell}>
         <strong lang="en">{word.word}</strong>
-        <span>{word.meanings.join('；')}</span>
-      </div>
-      <ul className={styles.collocations} aria-label={`${word.word} 的固定搭配`}>
-        {word.collocations.map((item) => (
-          <li key={item.collocationId}><span lang="en">{item.phrase}</span><span>{item.chinese}</span></li>
-        ))}
-      </ul>
-      <p className={styles.wordCounts}>
-        <span>拼写 {formatSummaryAttempts(word.spelling.errors, word.spelling.attempts, word.spelling.skipped)}</span>
-        <span>翻译 {formatSummaryAttempts(word.translationStats.errors, word.translationStats.attempts)}</span>
-        <span>听写 {formatSummaryAttempts(word.listening.errors, word.listening.attempts, word.listening.skipped)}</span>
-      </p>
-    </li>
+        <span className={styles.meanings}>{word.meanings.join('；')}</span>
+      </th>
+      <td>
+        <ul className={styles.collocations} aria-label={`${word.word} 的固定搭配`}>
+          {word.collocations.map((item) => (
+            <li key={item.collocationId}><span lang="en">{item.phrase}</span><span>{item.chinese}</span></li>
+          ))}
+        </ul>
+      </td>
+      <td>
+        <p className={styles.wordCounts}>
+          <SummaryErrorCount kind="listening" errors={word.listening.errors} attempts={word.listening.attempts} skipped={word.listening.skipped} />
+          <SummaryErrorCount kind="translation" errors={word.translationStats.errors} attempts={word.translationStats.attempts} />
+          <SummaryErrorCount kind="spelling" errors={word.spelling.errors} attempts={word.spelling.attempts} skipped={word.spelling.skipped} />
+        </p>
+      </td>
+    </tr>
   );
 }
 
@@ -37,24 +70,32 @@ function CorrectionExample({ example, evidence }: {
   const source = evidence.find((item) => item.id === example.evidenceId);
 
   return (
-    <div className={styles.correction}>
-      {source?.chinese && <p className={styles.prompt}>{source.chinese}</p>}
-      <p><span className={styles.answerLabel}>原句</span><span lang="en">{source?.answer}</span></p>
-      <p><span className={styles.answerLabel}>修改</span><span lang="en">{example.correctedEn}</span></p>
+    <div className={styles.correction} data-pdf-keep-together>
+      <div className={styles.correctionHeading}>
+        {source?.chinese && <p className={styles.prompt}>{source.chinese}</p>}
+        {source?.word && <span className={styles.relatedWords} lang="en" aria-label={`涉及单词：${source.word}`}>{source.word}</span>}
+      </div>
+      <p className={styles.answerRow}>
+        <span className={styles.answerLabel}>原句</span>
+        <span lang="en"><AnnotatedTranslation answer={source?.answer ?? ''} spans={source?.errorSpans} indices={example.errorSpanIndices ?? []} /></span>
+      </p>
+      <p className={styles.answerRow}><span className={styles.answerLabel}>修改</span><span lang="en">{example.correctedEn}</span></p>
     </div>
   );
 }
 
-function TranslationAdvice({ group, evidence }: { group: SummaryTranslationGroup; evidence: SummaryEvidence[] }) {
+function TranslationAdvice({ group, evidence, position }: {
+  group: SummaryTranslationGroup;
+  evidence: SummaryEvidence[];
+  position: number;
+}) {
   const first = group.examples[0];
   const remaining = group.examples.slice(1);
-  const affectedWords = [...new Set(evidence.filter((item) => group.evidenceIds.includes(item.id)).map((item) => item.word))];
 
   return (
-    <article className={styles.translationAdvice}>
-      <h4>{group.errorType}</h4>
+    <article className={styles.translationAdvice} data-pdf-keep-together>
+      <h4>{`${position}. ${group.errorType}`}</h4>
       <p className={styles.rule}>{group.rule}</p>
-      {affectedWords.length > 0 && <p className={styles.relatedWords}>涉及单词：<span lang="en">{affectedWords.join('、')}</span></p>}
       {first && <CorrectionExample example={first} evidence={evidence} />}
       {remaining.length > 0 && (
         <details className={styles.details}>
@@ -103,16 +144,14 @@ export function LearningAgentSummaryContent({ summary, busy = false, onRetry }: 
   onRetry?: (part: SummaryPart) => void;
 }) {
   const { assessment, suggestions } = summary;
+  const translationGroups = suggestions.translationGroups.slice(0, MAX_TRANSLATION_SUGGESTIONS);
   const hasSuggestions = suggestions.spellingSuggestions.length > 0 || suggestions.translationGroups.length > 0;
 
   return (
     <>
-      <section className={styles.card} aria-labelledby="summary-assessment">
+      <section className={styles.reportSection} aria-label="学习评价">
         <div className={styles.assessmentHeading}>
-          <div>
-            <h2 id="summary-assessment">这次学得怎么样</h2>
-            <p className={styles.meta}>{formatSummaryTime(summary.completedAt)} · 学习 {summary.totalWords} 词</p>
-          </div>
+          <p className={styles.meta}>{formatSummaryTime(summary.completedAt)} · 学习 {summary.totalWords} 词</p>
           {assessment.score !== null && (
             <p className={styles.score} aria-label={`本次学习评分 ${assessment.score} 分`}>
               <strong>{assessment.score}</strong><span>分</span>
@@ -123,24 +162,44 @@ export function LearningAgentSummaryContent({ summary, busy = false, onRetry }: 
         <PartState status={assessment.status} error={assessment.error} part="assessment" busy={busy} onRetry={onRetry} />
         {summary.incompleteRecords && <p className={styles.recordNotice}>部分学习记录缺失，未记录的次数不计为零。</p>}
       </section>
-      <section className={styles.card} aria-labelledby="summary-words">
-        <h2 id="summary-words">学习了什么</h2>
-        <ul className={styles.wordList}>{summary.words.map((word) => <WordOverview key={word.topicId} word={word} />)}</ul>
+      <section className={styles.reportSection} aria-labelledby="summary-words">
+        <h2 id="summary-words">学习内容</h2>
+        <p className={styles.tableHint} data-pdf-ignore>左右滑动查看完整表格</p>
+        <div className={styles.tableWrapper} role="region" aria-labelledby="summary-words" tabIndex={0}>
+          <table className={styles.wordTable} aria-labelledby="summary-words">
+            <colgroup>
+              <col className={styles.wordColumn} />
+              <col className={styles.collocationColumn} />
+              <col className={styles.countColumn} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">单词与释义</th>
+                <th scope="col">固定搭配与用法</th>
+                <th scope="col">作答情况</th>
+              </tr>
+            </thead>
+            <tbody>{summary.words.map((word) => <WordRow key={word.topicId} word={word} />)}</tbody>
+          </table>
+        </div>
       </section>
-      <section className={styles.card} aria-labelledby="summary-suggestions">
-        <h2 id="summary-suggestions">接下来注意什么</h2>
+      <section className={styles.reportSection} aria-labelledby="summary-suggestions">
+        <h2 id="summary-suggestions">待提升项</h2>
         <PartState status={suggestions.status} error={suggestions.error} part="suggestions" busy={busy} onRetry={onRetry} />
         {suggestions.status === 'ready' && !hasSuggestions && <p className={styles.muted}>这次没有需要特别提醒的拼写或翻译问题，继续保持。</p>}
         {suggestions.spellingSuggestions.length > 0 && (
           <section className={styles.adviceSection} aria-labelledby="spelling-advice">
-            <h3 id="spelling-advice">记住单词拼写</h3>
+            <h3 id="spelling-advice">拼写</h3>
             <ul className={styles.spellingAdvice}>
-              {suggestions.spellingSuggestions.map((item) => {
+              {suggestions.spellingSuggestions.map((item, index) => {
                 const word = summary.words.find((entry) => entry.topicId === item.topicId);
 
                 return (
-                  <li key={item.topicId}>
-                    <div className={styles.adviceWord}><strong lang="en">{word?.word}</strong><span>拼错 {word?.spelling.errors} 次</span></div>
+                  <li key={item.topicId} data-pdf-keep-together>
+                    <div className={styles.adviceWord}>
+                      <strong lang="en">{`${index + 1}. ${word?.word ?? ''}`}</strong>
+                      <span>拼错 {word?.spelling.errors} 次</span>
+                    </div>
                     <p>{item.advice}</p>
                   </li>
                 );
@@ -148,10 +207,12 @@ export function LearningAgentSummaryContent({ summary, busy = false, onRetry }: 
             </ul>
           </section>
         )}
-        {suggestions.translationGroups.length > 0 && (
+        {translationGroups.length > 0 && (
           <section className={styles.adviceSection} aria-labelledby="translation-advice">
-            <h3 id="translation-advice">把句子表达准确</h3>
-            {suggestions.translationGroups.map((group) => <TranslationAdvice key={group.errorType} group={group} evidence={summary.evidence} />)}
+            <h3 id="translation-advice">翻译</h3>
+            {translationGroups.map((group, index) => (
+              <TranslationAdvice key={group.errorType} group={group} evidence={summary.evidence} position={index + 1} />
+            ))}
           </section>
         )}
       </section>
@@ -173,7 +234,29 @@ function SummaryPage() {
   const [loadError, setLoadError] = useState('');
   const [streamError, setStreamError] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const report = useRef<HTMLElement | null>(null);
+  const exportController = useRef<AbortController | null>(null);
   const [request, setRequest] = useState<{ attempt: number; part?: SummaryPart }>({ attempt: 0 });
+
+  useEffect(() => () => exportController.current?.abort(), []);
+
+  async function downloadPdf() {
+    if (!summary || !report.current || loading || generating || exportController.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExporting(true);
+    setExportError('');
+    try {
+      await exportLearningSummaryPdf(report.current, summary.completedAt, summary.sessionId, controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) setExportError(error instanceof Error ? error.message : 'PDF 导出失败，请重试');
+    } finally {
+      if (!controller.signal.aborted) setExporting(false);
+      if (exportController.current === controller) exportController.current = null;
+    }
+  }
 
   useEffect(() => {
     const abort = new AbortController();
@@ -241,26 +324,32 @@ function SummaryPage() {
   const retryPart = (part: SummaryPart) => setRequest((value) => ({ attempt: value.attempt + 1, part }));
 
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
-        <h1>学习小结</h1>
-        <Link to="/page/learning-agent/summaries">历史小结</Link>
-      </header>
-      {loading && <p role="status">正在加载学习小结…</p>}
-      {loadError && (
-        <div className={styles.notice} role="alert">
-          <p>{loadError}</p>
-          <button type="button" onClick={reload}>重新加载</button>
-        </div>
-      )}
-      {streamError && (
-        <div className={styles.notice} role="alert">
-          <p>{streamError} 已生成的内容会保留。</p>
-          <button type="button" onClick={reload}>重新连接</button>
-        </div>
-      )}
-      {summary && <LearningAgentSummaryContent summary={summary} busy={generating} onRetry={retryPart} />}
-      <div className={styles.actions}><Link to="/page/learning-agent">返回 Agent 首页</Link></div>
+    <main className={`${styles.page} ${styles.reportPage}`}>
+      <article ref={report} className={styles.report} aria-labelledby="summary-title">
+        <header className={styles.reportHeader}>
+          <h1 id="summary-title">学习小结</h1>
+          <button type="button" className={styles.downloadButton} data-pdf-ignore
+            disabled={!summary || loading || generating || exporting} aria-busy={exporting} onClick={() => void downloadPdf()}>
+            {exporting ? '正在导出…' : '下载 PDF'}
+          </button>
+        </header>
+        {loading && <p role="status" data-pdf-ignore>正在加载学习小结…</p>}
+        {loadError && (
+          <div className={styles.notice} role="alert" data-pdf-ignore>
+            <p>{loadError}</p>
+            <button type="button" onClick={reload}>重新加载</button>
+          </div>
+        )}
+        {streamError && (
+          <div className={styles.notice} role="alert" data-pdf-ignore>
+            <p>{streamError} 已生成的内容会保留。</p>
+            <button type="button" onClick={reload}>重新连接</button>
+          </div>
+        )}
+        {summary && <LearningAgentSummaryContent summary={summary} busy={generating} onRetry={retryPart} />}
+        {exportError && <p className={styles.notice} role="alert" data-pdf-ignore>{exportError}</p>}
+        <div className={styles.actions} data-pdf-ignore><Link to="/page/learning-agent">返回 Agent 首页</Link></div>
+      </article>
     </main>
   );
 }

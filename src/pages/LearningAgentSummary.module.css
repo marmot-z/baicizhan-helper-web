@@ -60,9 +60,79 @@
   outline-offset: 3px;
 }
 
+.reportPage {
+  --text: #252525;
+  --muted: #666;
+  --accent: #424242;
+  --border: #d4d4d4;
+  --correct: #26805c;
+  --translation-error: #c74444;
+  padding: 48px 32px 64px;
+  background: var(--surface);
+}
+
+:global(.dark) .reportPage {
+  --text: #eee;
+  --muted: #b5b5b5;
+  --accent: #d2d2d2;
+  --border: #4b5563;
+  --correct: #6dc99d;
+  --translation-error: #f09292;
+  background: var(--surface);
+}
+
+.report {
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+.reportHeader {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 36px;
+}
+
+.reportHeader h1 {
+  grid-column: 2;
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 1.875rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.reportHeader .downloadButton {
+  justify-self: end;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.reportPage button {
+  border: 0;
+  border-radius: 0;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.reportPage .notice {
+  margin: 20px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.reportSection + .reportSection {
+  margin-top: 40px;
+}
+
 .header,
 .assessmentHeading,
-.wordHeading,
 .adviceWord,
 .historyHeading {
   display: flex;
@@ -98,26 +168,35 @@
   box-shadow: none;
 }
 
-.card h2 {
+.card h2,
+.reportSection h2 {
   margin: 0 0 16px;
   font-size: 1.125rem;
   line-height: 1.4;
 }
 
+.reportSection h2 {
+  font-size: 1rem;
+}
+
 .card h3,
-.card h4 {
+.card h4,
+.reportSection h3,
+.reportSection h4 {
   margin: 0 0 10px;
   font-size: 1rem;
   line-height: 1.4;
 }
 
 .card p,
+.reportSection p,
 .notice p {
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
 
 .card p:last-child,
+.reportSection p:last-child,
 .notice p:last-child {
   margin-bottom: 0;
 }
@@ -139,10 +218,6 @@
   align-items: center;
 }
 
-.assessmentHeading h2 {
-  margin-bottom: 6px;
-}
-
 .meta {
   margin: 0;
 }
@@ -157,7 +232,7 @@
 }
 
 .score strong {
-  font-size: 2rem;
+  font-size: 1.375rem;
   line-height: 1.2;
 }
 
@@ -168,16 +243,12 @@
 
 .evaluation {
   margin: 20px 0 0;
-  padding: 14px 16px;
-  border-radius: 8px;
-  background: var(--soft);
 }
 
 .recordNotice {
   margin: 14px 0 0;
 }
 
-.wordList,
 .collocations,
 .spellingAdvice,
 .historyList {
@@ -186,42 +257,75 @@
   margin: 0;
 }
 
-.word + .word {
-  border-top: 1px solid var(--border);
-  margin-top: 16px;
-  padding-top: 16px;
+.tableHint {
+  display: none;
 }
 
-.wordHeading {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+.tableWrapper {
+  overflow-x: auto;
 }
 
-.wordHeading strong {
-  font-size: 1.125rem;
+.tableWrapper:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.wordTable {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9375rem;
+  line-height: 1.8;
+}
+
+.wordColumn {
+  width: 20%;
+}
+
+.collocationColumn {
+  width: auto;
+}
+
+.countColumn {
+  width: 248px;
+}
+
+.wordTable th,
+.wordTable td {
+  border: 1px solid var(--border);
+  padding: 12px 16px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 
-.wordHeading > span {
+.wordTable thead th {
+  font-weight: 700;
+}
+
+.wordCell strong {
+  font-size: 1rem;
+}
+
+.meanings {
+  display: block;
+  margin-top: 4px;
   color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.collocations {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  margin-top: 8px;
-  line-height: 1.75;
+  font-size: 0.875rem;
 }
 
 .collocations li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.collocations li + li {
+  margin-top: 12px;
+}
+
+.collocations li > span {
+  display: block;
 }
 
 .collocations li > span:last-child {
@@ -230,18 +334,41 @@
 
 .wordCounts {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  margin: 8px 0 0;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
+.errorCount {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.skillIcon {
+  width: 1em;
+  flex: 0 0 1em;
+}
+
+.correctIcon {
+  color: var(--correct);
+}
+
 .adviceSection + .adviceSection {
-  border-top: 1px solid var(--border);
-  margin-top: 24px;
-  padding-top: 24px;
+  margin-top: 32px;
+}
+
+.adviceSection > h3 {
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .spellingAdvice li + li {
@@ -250,6 +377,8 @@
 
 .adviceWord {
   justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .adviceWord > span {
@@ -258,17 +387,17 @@
 }
 
 .spellingAdvice p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
 }
 
-.translationAdvice {
-  padding: 16px;
-  border-radius: 10px;
-  background: var(--soft);
+.translationAdvice h4 {
+  margin-bottom: 6px;
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .translationAdvice + .translationAdvice {
-  margin-top: 14px;
+  margin-top: 32px;
 }
 
 .rule {
@@ -276,17 +405,34 @@
 }
 
 .relatedWords {
-  margin: 8px 0 0;
+  font-size: 0.8125rem;
 }
 
 .correction {
-  border-top: 1px solid var(--border);
   margin-top: 12px;
-  padding-top: 12px;
 }
 
 .correction p {
-  margin: 6px 0;
+  margin: 4px 0;
+}
+
+.correctionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.correctionHeading .prompt {
+  margin: 0;
+}
+
+.answerRow {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 16px;
 }
 
 .prompt {
@@ -295,9 +441,8 @@
 }
 
 .answerLabel {
-  margin-right: 12px;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 
 .details {
@@ -362,6 +507,12 @@
   margin-top: 24px;
 }
 
+.report .actions {
+  margin-top: 48px;
+  text-align: center;
+  font-size: 0.875rem;
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 24px 16px 36px;
@@ -381,15 +532,86 @@
     gap: 8px;
   }
 
-  .score strong {
-    font-size: 1.75rem;
-  }
-
   .historyHeading {
     align-items: flex-start;
   }
 
-  .translationAdvice {
-    padding: 14px;
+  .reportPage {
+    padding: 28px 20px 40px;
+  }
+
+  .reportHeader {
+    gap: 8px;
+    margin-bottom: 28px;
+  }
+
+  .reportSection + .reportSection {
+    margin-top: 32px;
+  }
+
+  .meta {
+    max-width: 18em;
+  }
+
+  .tableHint {
+    display: block;
+    margin: -8px 0 16px;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+}
+
+@media print {
+  .page.reportPage {
+    --surface: #fff;
+    --text: #000;
+    --muted: #444;
+    --accent: #444;
+    --border: #aaa;
+    --translation-error: #b91c1c;
+    min-height: 0;
+    padding: 0;
+    background: #fff;
+    font-size: 11pt;
+  }
+
+  .report {
+    max-width: none;
+  }
+
+  .reportHeader {
+    display: block;
+    text-align: center;
+  }
+
+  .reportHeader a,
+  .report .actions,
+  .report button,
+  .tableHint {
+    display: none;
+  }
+
+  .tableWrapper {
+    overflow: visible;
+  }
+
+  .wordTable {
+    min-width: 0;
+    font-size: 10pt;
+  }
+
+  .wordTable thead {
+    display: table-header-group;
+  }
+
+  .wordTable tr,
+  .correction,
+  .spellingAdvice li {
+    break-inside: avoid;
+  }
+
+  .reportSection :is(h2, h3, h4) {
+    break-after: avoid;
   }
 }

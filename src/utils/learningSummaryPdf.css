@@ -1,0 +1,44 @@
+[data-summary-pdf] {
+  --surface: #fff;
+  --text: #252525;
+  --muted: #666;
+  --accent: #424242;
+  --border: #aaa;
+  --correct: #26805c;
+  --translation-error: #b91c1c;
+  width: 100%;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: #fff !important;
+  color: #252525;
+  font-size: 15px;
+}
+
+[data-summary-pdf] header {
+  display: block;
+  text-align: center;
+}
+
+[data-summary-pdf] h1 {
+  font-size: 28px;
+}
+
+[data-summary-pdf] [role='region'] {
+  overflow: visible;
+}
+
+[data-summary-pdf] table {
+  min-width: 0;
+  width: 100%;
+}
+
+[data-summary-pdf] details > summary {
+  display: none;
+}
+
+/* Canvas text baselines differ from browser underline offsets. */
+[data-summary-pdf] [title='批注指出的错误'] {
+  text-decoration: none;
+  border-bottom: 1.5px solid var(--translation-error);
+}

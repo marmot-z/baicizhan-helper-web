@@ -1,8 +1,11 @@
 import { isRecord, isTopicIds } from './learningPreparation';
 import { gradeLabels } from './learningStudy';
+import { isTranslationErrorSpans } from './translationErrors';
+import type { TranslationErrorSpan } from './translationErrors';
 
 export type SummaryStatus = 'idle' | 'generating' | 'ready' | 'failed';
 export type SummaryPart = 'assessment' | 'suggestions';
+export const MAX_TRANSLATION_SUGGESTIONS = 5;
 
 export interface SummaryHistoryItem {
   sessionId: string;
@@ -26,6 +29,7 @@ export interface SummaryTranslationAttempt {
   grade: keyof typeof gradeLabels;
   feedback: string;
   suggestedEn: string;
+  errorSpans?: TranslationErrorSpan[];
 }
 
 export interface SummaryWord {
@@ -72,13 +76,15 @@ export interface SummaryEvidence {
   feedback: string;
   grade: keyof typeof gradeLabels | null;
   chinese: string | null;
+  errorSpans?: TranslationErrorSpan[];
 }
 
 export interface SummaryTranslationGroup {
   errorType: string;
   rule: string;
+  priority?: { level: 'basic' | 'intermediate' | 'advanced'; frequency: 'common' | 'occasional' | 'rare' };
   evidenceIds: string[];
-  examples: { evidenceId: string; correctedEn: string }[];
+  examples: { evidenceId: string; correctedEn: string; errorSpanIndices?: number[] }[];
 }
 
 export interface StudySummary {
@@ -127,7 +133,7 @@ const grade = (value: unknown): value is keyof typeof gradeLabels =>
 
 function isTranslationAttempt(value: unknown): value is SummaryTranslationAttempt {
   return isRecord(value) && identifier(value.evidenceId) && typeof value.answer === 'string' && grade(value.grade) &&
-    typeof value.feedback === 'string' && typeof value.suggestedEn === 'string';
+    typeof value.feedback === 'string' && typeof value.suggestedEn === 'string' && isTranslationErrorSpans(value.errorSpans, value.answer);
 }
 
 function isSummaryWord(value: unknown): value is SummaryWord {
@@ -156,14 +162,19 @@ function isEvidence(value: unknown): value is SummaryEvidence {
   return isRecord(value) && identifier(value.id) && identifier(value.questionId) && count(value.topicId) && value.topicId > 0 &&
     identifier(value.word) && ['translation', 'spelling', 'listening'].includes(String(value.kind)) &&
     typeof value.answer === 'string' && typeof value.expectedAnswer === 'string' && typeof value.feedback === 'string' &&
-    (value.grade === null || grade(value.grade)) && nullableString(value.chinese);
+    (value.grade === null || grade(value.grade)) && nullableString(value.chinese) && isTranslationErrorSpans(value.errorSpans, value.answer);
 }
 
 function isTranslationGroup(value: unknown): value is SummaryTranslationGroup {
   return isRecord(value) && identifier(value.errorType) && identifier(value.rule) && strings(value.evidenceIds) &&
     value.evidenceIds.length > 0 && new Set(value.evidenceIds).size === value.evidenceIds.length &&
+    (value.priority === undefined || (isRecord(value.priority) &&
+      typeof value.priority.level === 'string' && ['basic', 'intermediate', 'advanced'].includes(value.priority.level) &&
+      typeof value.priority.frequency === 'string' && ['common', 'occasional', 'rare'].includes(value.priority.frequency))) &&
     Array.isArray(value.examples) && value.examples.length > 0 && value.examples.every((item) =>
-      isRecord(item) && identifier(item.evidenceId) && identifier(item.correctedEn));
+      isRecord(item) && identifier(item.evidenceId) && identifier(item.correctedEn) &&
+      (item.errorSpanIndices === undefined || (Array.isArray(item.errorSpanIndices) && item.errorSpanIndices.length <= 32 &&
+        item.errorSpanIndices.every(count) && new Set(item.errorSpanIndices).size === item.errorSpanIndices.length)));
 }
 
 export function isStudySummary(value: unknown): value is StudySummary {
@@ -208,13 +219,15 @@ export function isStudySummary(value: unknown): value is StudySummary {
     const source = sources.get(attempt.evidenceId);
 
     return source?.kind === 'translation' && source.topicId === word.topicId && source.answer === attempt.answer &&
-      source.grade === attempt.grade && source.questionId === `${word.topicId}:${exercise.collocationId}`;
+      source.grade === attempt.grade && source.questionId === `${word.topicId}:${exercise.collocationId}` &&
+      JSON.stringify(source.errorSpans ?? []) === JSON.stringify(attempt.errorSpans ?? []);
   }))) && groups.every((group) => group.evidenceIds.every((id) => {
     const source = sources.get(id);
 
     return source?.kind === 'translation' && (source.grade === 'pattern_only' || source.grade === 'incorrect');
   }) && new Set(group.examples.map((example) => example.evidenceId)).size === group.examples.length &&
-    group.examples.every((example) => group.evidenceIds.includes(example.evidenceId)));
+    group.examples.every((example) => group.evidenceIds.includes(example.evidenceId) &&
+      (example.errorSpanIndices ?? []).every((index) => sources.get(example.evidenceId)?.errorSpans?.[index] !== undefined)));
 }
 
 export function isSummaryHistory(value: unknown): value is SummaryHistory {

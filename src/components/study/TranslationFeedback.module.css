@@ -1,0 +1,21 @@
+.original {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 12px;
+}
+
+.original > [lang='en'] {
+  color: var(--text);
+}
+
+.reference {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.label {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}

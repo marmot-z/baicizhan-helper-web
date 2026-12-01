@@ -742,8 +742,13 @@
 }
 .translationReviewToggle {
   width: fit-content;
+  margin: 0 auto;
   color: var(--answer-correct);
   cursor: pointer;
+  list-style: none;
+}
+.translationReviewToggle::-webkit-details-marker {
+  display: none;
 }
 .translationReviewToggle:focus-visible {
   outline: 3px solid #69a6fb;
@@ -752,7 +757,9 @@
 }
 .translationReviewExpand,
 .translationReviewCollapse {
-  margin-left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.8rem;
   color: var(--muted);
 }
@@ -761,7 +768,7 @@
   display: none;
 }
 .translationReview[open] .translationReviewCollapse {
-  display: inline;
+  display: inline-flex;
 }
 .translationGradeLabel {
   font-size: 0.8rem;
@@ -773,16 +780,6 @@
 .translationGradeLabel[data-result='warning'] {
   color: var(--answer-warning);
 }
-.translationReference {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.translationReference > span:first-child {
-  font-size: 0.8rem;
-  opacity: 0.8;
-}
-
 .listeningArea {
   text-align: center;
   padding: 12px 0 24px;

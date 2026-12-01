@@ -1,5 +1,7 @@
 import { isPreparedWord, isRecord, isTopicIds } from './learningPreparation';
 import type { PreparedLearningWord } from './learningPreparation';
+import { isTranslationErrorSpans } from './translationErrors';
+import type { TranslationErrorSpan } from './translationErrors';
 
 export const gradeLabels = { perfect: '完全正确', acceptable: '大致正确', pattern_only: '句型正确', incorrect: '完全不对' };
 export const stageLabels = {
@@ -16,6 +18,7 @@ export interface TranslationGrade {
   grade: keyof typeof gradeLabels;
   feedback: string;
   suggestedEn: string;
+  errorSpans?: TranslationErrorSpan[];
 }
 export interface LearningStudySession {
   id: string;
@@ -127,6 +130,9 @@ export function isStudySession(value: unknown): value is LearningStudySession {
   )
     return false;
   const topicIds = value.topicIds;
+  const translations = value.translations;
+  if (value.grades.some((item) => isRecord(item) && typeof item.collocationId === 'string' &&
+    !isTranslationErrorSpans(item.errorSpans, translations[item.collocationId] ?? ''))) return false;
   if (
     value.words.length > topicIds.length ||
     value.words.some((word, index) => word.topicId !== topicIds[index])

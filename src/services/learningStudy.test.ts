@@ -106,6 +106,18 @@ function fixture(initial = session()) {
 
 afterEach(() => vi.useRealTimers());
 
+it('accepts legacy grading feedback and validates new annotation positions against the submitted answer', () => {
+  const snapshot = session();
+  snapshot.stage = 'feedback';
+  snapshot.translations.u1 = ' She go home.';
+  snapshot.grades = [{ collocationId: 'u1', grade: 'incorrect', feedback: '检查动词形式。', suggestedEn: 'She goes home.' }];
+  expect(isStudySession(snapshot)).toBe(true);
+  snapshot.grades[0].errorSpans = [{ start: 5, end: 7, text: 'go' }];
+  expect(isStudySession(snapshot)).toBe(true);
+  snapshot.grades[0].errorSpans[0].start = 4;
+  expect(isStudySession(snapshot)).toBe(false);
+});
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;

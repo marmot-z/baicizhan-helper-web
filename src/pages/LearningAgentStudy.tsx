@@ -3,6 +3,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowLeft,
   faArrowRight,
+  faChevronDown,
+  faChevronUp,
   faCircleQuestion,
   faClipboardCheck,
   faCircleExclamation,
@@ -23,6 +25,7 @@ import { accountSession } from '../services/accountSession';
 import { useAuthStore } from '../stores/authStore';
 import { resolvePreferredAudio, useSettingsStore } from '../stores/settingsStore';
 import styles from './LearningAgentStudy.module.css';
+import { TranslationFeedback } from '../components/study/TranslationFeedback';
 
 const translationGradePresentation = {
   perfect: { tone: 'correct', icon: faCircleCheck },
@@ -579,7 +582,7 @@ function StudyPage() {
                               className={styles.spellingInput}
                               lang="en"
                               aria-label="完整单词"
-                              placeholder="拼写单词"
+                              placeholder="拼写单词，回车确认"
                               autoComplete="off"
                               autoCorrect="off"
                               autoCapitalize="none"
@@ -653,13 +656,11 @@ function StudyPage() {
                       const missing = showTranslationValidation && missingTranslations.includes(index);
                       const hintShown = session.translationHints.includes(exercise.collocationId);
                       const reviewContent = grade && (
-                        <>
-                          <p>{grade.feedback}</p>
-                          <p className={styles.translationReference}>
-                            <span>参考译文: </span>
-                            <span lang="en">{exercise.referenceEn}</span>
-                          </p>
-                        </>
+                        <TranslationFeedback
+                          answer={session.translations[exercise.collocationId] ?? ''}
+                          grade={grade}
+                          referenceEn={exercise.referenceEn}
+                        />
                       );
                       return (
                         <article className={styles.translationExercise} key={exercise.collocationId}>
@@ -736,12 +737,18 @@ function StudyPage() {
                           {grade && (collapseReview ? (
                             <details className={styles.translationReview}>
                               <summary className={styles.translationReviewToggle}>
-                                <span className={styles.translationGradeLabel} data-result={presentation?.tone}>
-                                  {gradeLabels[grade.grade]}
+                                <span className={styles.translationReviewExpand}>
+                                  查看批注
+                                  <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" />
                                 </span>
-                                <span className={styles.translationReviewExpand}>查看批注</span>
-                                <span className={styles.translationReviewCollapse}>收起批注</span>
+                                <span className={styles.translationReviewCollapse}>
+                                  收起批注
+                                  <FontAwesomeIcon icon={faChevronUp} aria-hidden="true" />
+                                </span>
                               </summary>
+                              <span className={styles.translationGradeLabel} data-result={presentation?.tone}>
+                                {gradeLabels[grade.grade]}
+                              </span>
                               {reviewContent}
                             </details>
                           ) : (

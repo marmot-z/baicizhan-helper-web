@@ -39,7 +39,39 @@ const historyItem = (): SummaryHistoryItem => ({
   assessmentStatus: 'ready', suggestionsStatus: 'ready', score: 82, evaluation: '继续留意动名词搭配。',
 });
 
+function annotatedFixture(): StudySummary {
+  const summary = fixture();
+  const spans = [{ start: 11, end: 13, text: 'to' }, { start: 14, end: 19, text: 'drive' }];
+  summary.evidence[0].errorSpans = spans;
+  summary.words[0].translations[0].attempts[0].errorSpans = spans;
+  summary.suggestions.translationGroups[0].examples[0].errorSpanIndices = [0];
+  return summary;
+}
+
 describe('learning summary validation', () => {
+  it('accepts priority metadata and legacy reports but rejects unknown priority values', () => {
+    const summary = fixture();
+    const group = summary.suggestions.translationGroups[0];
+    group.priority = { level: 'basic', frequency: 'common' };
+    expect(isStudySummary(summary)).toBe(true);
+    expect(isStudySummary({ ...summary, suggestions: { ...summary.suggestions,
+      translationGroups: [{ ...group, priority: { level: 'expert', frequency: 'common' } }],
+    } })).toBe(false);
+  });
+
+  it('validates recorded ranges, matching evidence and selected annotation references', () => {
+    expect(isStudySummary(annotatedFixture())).toBe(true);
+    const outside = annotatedFixture();
+    outside.suggestions.translationGroups[0].examples[0].errorSpanIndices = [2];
+    expect(isStudySummary(outside)).toBe(false);
+    const mismatch = annotatedFixture();
+    mismatch.evidence[0].errorSpans = [{ start: 0, end: 3, text: 'she' }];
+    expect(isStudySummary(mismatch)).toBe(false);
+    const inconsistent = annotatedFixture();
+    inconsistent.words[0].translations[0].attempts[0].errorSpans = [];
+    expect(isStudySummary(inconsistent)).toBe(false);
+  });
+
   it('accepts a complete report and saved assessment history', () => {
     expect(isStudySummary(fixture())).toBe(true);
     expect(isSummaryHistory({ items: [historyItem()], nextCursor: 'opaque' })).toBe(true);
@@ -132,15 +164,85 @@ describe('learning summary validation', () => {
 });
 
 describe('learning summary presentation', () => {
-  it('shows three concise sections, word meanings, collocations and error counts without answer history', () => {
+  it('shows at most five translation improvements in the saved priority order, including legacy responses', () => {
+    const summary = fixture();
+    const group = summary.suggestions.translationGroups[0];
+    summary.suggestions.translationGroups = Array.from({ length: 8 }, (_item, index) => ({
+      ...group, errorType: `复习重点${index}`, rule: `知识说明${index}`,
+    }));
+    expect(isStudySummary(summary)).toBe(true);
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    for (let index = 0; index < 5; index++) expect(markup).toContain(`${index + 1}. 复习重点${index}`);
+    for (let index = 5; index < 8; index++) expect(markup).not.toContain(`复习重点${index}`);
+    expect(markup.indexOf('复习重点0')).toBeLessThan(markup.indexOf('复习重点4'));
+    expect(markup).toContain('把 avoid 分成');
+  });
+
+  it('underlines only the recorded ranges selected for each cause, including repeated examples', () => {
+    const summary = annotatedFixture();
+    const group = summary.suggestions.translationGroups[0];
+    summary.suggestions.translationGroups.push({
+      ...group, errorType: '动词形式', examples: [{ ...group.examples[0], errorSpanIndices: [1] }],
+    });
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect([...markup.matchAll(/title="批注指出的错误">([^<]+)<\/span>/g)].map((match) => match[1])).toEqual(['to', 'drive']);
+    expect(markup).toContain('She avoids ');
+    expect(renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary: fixture() })))
+      .not.toContain('title="批注指出的错误"');
+  });
+
+  it('marks missing words and safely falls back to plain text for invalid ranges', () => {
+    const summary = annotatedFixture();
+    summary.evidence[0].errorSpans = [{ start: 11, end: 11, text: '' }];
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain('aria-label="此处缺词"');
+    expect(markup).toContain('She avoids ');
+    summary.evidence[0].errorSpans = [{ start: 11, end: 13, text: 'wrong' }];
+    const plain = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(plain).not.toContain('title="批注指出的错误"');
+    expect(plain).toContain('She avoids to drive.');
+  });
+
+  it('renders model annotations as escaped text rather than HTML', () => {
+    const summary = annotatedFixture();
+    const answer = '<img src=x onerror=alert(1)>';
+    summary.evidence[0].answer = answer;
+    summary.evidence[0].errorSpans = [{ start: 0, end: answer.length, text: answer }];
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain('&lt;img');
+    expect(markup).not.toContain('<img');
+  });
+
+  it('shows a report with an untitled assessment and a table of learning content', () => {
     const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary: fixture() }));
-    expect(markup).toContain('这次学得怎么样');
-    expect(markup).toContain('学习了什么');
-    expect(markup).toContain('接下来注意什么');
+    expect(markup).not.toContain('这次学得怎么样');
+    expect(markup).toContain('<h2 id="summary-words">学习内容</h2>');
+    expect(markup).toContain('<h2 id="summary-suggestions">待提升项</h2>');
+    expect(markup).toContain('<h3 id="spelling-advice">拼写</h3>');
+    expect(markup).toContain('<h3 id="translation-advice">翻译</h3>');
+    expect(markup).toContain('<strong lang="en">1. avoid</strong>');
+    expect(markup).toContain('<h4>1. 动词搭配</h4>');
+    expect(markup).not.toContain('记住单词拼写');
+    expect(markup).not.toContain('把句子表达准确');
+    expect(markup).toContain('aria-label="涉及单词：avoid"');
+    expect(markup).toContain('<table');
+    expect(markup).toContain('<th scope="col">单词与释义</th>');
+    expect(markup).toContain('<th scope="col">固定搭配与用法</th>');
+    expect(markup).toContain('<th scope="col">作答情况</th>');
+    expect(markup).toContain('<th scope="row"');
     expect(markup).toContain('82');
     expect(markup).toContain('避免');
     expect(markup).toContain('avoid doing');
-    expect(markup).toContain('错 2 / 3 次');
+    expect(markup).toContain('aria-label="听写全部正确"');
+    expect(markup).toContain('aria-label="翻译错误1次"');
+    expect(markup).toContain('aria-label="拼写错误2次"');
+    expect(markup).toContain('title="听写全部正确"');
+    expect(markup).toContain('title="翻译错误1次"');
+    expect(markup).toContain('data-icon="headphones"');
+    expect(markup).toContain('data-icon="language"');
+    expect(markup).toContain('data-icon="pen"');
+    expect(markup).toContain('data-icon="check"');
+    expect(markup).not.toContain('错 2 / 3 次');
     expect(markup).toContain('She avoids driving.');
     expect(markup).not.toContain('答题过程');
     expect(markup).not.toContain('首次提交');
@@ -170,12 +272,30 @@ describe('learning summary presentation', () => {
     expect(markup).toContain('<details');
     expect(markup).not.toContain('<details open');
     expect(markup.split(group.rule)).toHaveLength(2);
+
+    summary.suggestions.translationGroups.push({
+      errorType: '动词形式', rule: '另一类错误的独立说明。',
+      evidenceIds: [group.evidenceIds[0]], examples: [group.examples[0]],
+    });
+    const separateGroups = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(separateGroups).toContain('另一类错误的独立说明。');
+    expect(separateGroups.split(summary.evidence[0].answer)).toHaveLength(3);
   });
 
   it('distinguishes skipped, unrecorded and recorded error counts', () => {
     expect(formatSummaryAttempts(0, 1)).toBe('错 0 / 1 次');
     expect(formatSummaryAttempts(null, null)).toBe('未记录');
     expect(formatSummaryAttempts(null, null, true)).toBe('已跳过');
+    const summary = fixture();
+    summary.words[0].spelling.errors = null;
+    summary.words[0].spelling.attempts = null;
+    summary.words[0].translationStats.errors = 0;
+    summary.words[0].listening.skipped = true;
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain('aria-label="拼写未记录"');
+    expect(markup).toContain('aria-label="翻译全部正确"');
+    expect(markup).toContain('aria-label="听写已跳过"');
+    expect(markup.match(/data-icon="check"/g)).toHaveLength(1);
   });
 
   it('summarizes partial statuses without hiding successful assessment text', () => {
