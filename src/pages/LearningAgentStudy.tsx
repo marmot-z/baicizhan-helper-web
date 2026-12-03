@@ -1,3 +1,6 @@
+import toast from 'react-hot-toast';
+import { ReviewCloze } from '../components/study/ReviewCloze';
+import { translationExercises } from '../services/learningPreparation';
 import { LessonAudioPlayer } from '../services/lessonAudioPlayer';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -140,6 +143,8 @@ function StudyPage() {
   const session = view?.session;
   const word = session?.words[session.currentIndex];
   const currentTopicId = session?.topicIds[session.currentIndex];
+  const isReview = currentTopicId !== undefined && Boolean(session?.reviewTopicIds?.includes(currentTopicId));
+  const exercises = word ? translationExercises(word) : [];
   const wordResource = currentTopicId === undefined ? undefined : view?.wordResources[currentTopicId];
   const waitingForWord = session?.status !== 'completed' && (session?.status === 'preparing' || !word);
   const exerciseAudio =
@@ -226,7 +231,7 @@ function StudyPage() {
       [...session.spellingMask].every((letter, index) => letter !== '_' || Boolean(view?.spelling[index] && view.spelling[index] !== '_')));
   const translationKey = `${session?.id}:${session?.currentIndex}`;
   const missingTranslations =
-    word?.aiContent.exercises.flatMap((item, index) => (view?.translations[item.collocationId]?.trim() ? [] : [index])) ?? [];
+    exercises.flatMap((item, index) => (view?.translations[item.collocationId]?.trim() ? [] : [index]));
   const showTranslationValidation = translationValidation === translationKey && missingTranslations.length > 0;
   const progressRatio = session?.topicIds.length ? session.currentIndex / session.topicIds.length : 0;
   const progressTone = progressRatio >= 1 ? 'complete' : progressRatio >= 2 / 3 ? 'advanced' : progressRatio >= 1 / 3 ? 'middle' : 'early';
@@ -245,7 +250,7 @@ function StudyPage() {
       <header className={styles.header}>
         <div>
           <span className={styles.eyebrow}>英语学习 Agent</span>
-          <h1>新词学习</h1>
+          <h1>{isReview ? '单词复习' : '新词学习'}</h1>
         </div>
         <button
           type="button"
@@ -292,7 +297,7 @@ function StudyPage() {
       {empty && (
         <section className={styles.card}>
           <h2>还没有学习批次</h2>
-          <p>返回 Agent 首页，准备要学习的新词。</p>
+          <p>返回 Agent 首页，准备要学习或复习的单词。</p>
           <button onClick={() => navigate('/page/learning-agent')}>返回首页</button>
         </section>
       )}
@@ -357,6 +362,7 @@ function StudyPage() {
               )}
             </section>
           ) : session.status === 'completed' ? (
+            session.reviewTopicIds?.length === session.topicIds.length ? <ReviewCompleted sessionId={session.id} /> :
             <Navigate to={`/page/learning-agent/summaries/${session.id}`} replace />
           ) : (
             word && (
@@ -364,7 +370,16 @@ function StudyPage() {
                 <div className={styles.stepHeading}>
                   <span className={styles.badge}>第 {session.currentIndex + 1} 词</span>
                   <span className={styles.stageLabel}>
-                    {stageLabels[session.stage]}
+                    {['cloze', 'cloze_feedback'].includes(session.stage) ? (
+                      <span className={styles.translationHelp}>
+                        <button type="button" className={styles.stageHelpButton} aria-describedby="cloze-help">
+                          {stageLabels[session.stage]}
+                        </button>
+                        <span id="cloze-help" role="tooltip" className={styles.helpTooltip}>
+                          根据中文句意补全英文，每个空填写对应的单词。
+                        </span>
+                      </span>
+                    ) : stageLabels[session.stage]}
                     {['translation', 'feedback', 'listening'].includes(session.stage) && (
                       <span className={styles.translationHelp}>
                         <button
@@ -454,7 +469,7 @@ function StudyPage() {
                     </button>
                   </div>
                 )}
-                {session.stage === 'collocations' && collocation && (
+                {['collocations', 'review_usage'].includes(session.stage) && collocation && (
                   <div className={styles.collocationLesson}>
                     <div className={styles.collocationReader}>
                       {session.collocationIndex > 0 && (
@@ -490,7 +505,7 @@ function StudyPage() {
                     </div>
                     {session.collocationIndex + 1 === word.aiContent.collocations.length && (
                       <button type="button" className={styles.primary} disabled={disabled} onClick={() => act({ type: 'next' })}>
-                        开始拼写
+                        {session.stage === 'review_usage' ? '开始翻译' : '开始拼写'}
                       </button>
                     )}
                   </div>
@@ -610,7 +625,7 @@ function StudyPage() {
                         </div>
                         {view.spellingFeedback && (
                           <p className={styles.wrong} role="status">
-                            拼写有误，请再试一次。
+                            正确拼写：<span lang="en">{word.details.word}</span>
                           </p>
                         )}
                         {!view.dirty && session.lastAnswer === 'correct' && (
@@ -631,6 +646,20 @@ function StudyPage() {
                     )}
                   </div>
                 )}
+                {word.reviewContent && ['cloze', 'cloze_feedback'].includes(session.stage) && (
+                  <ReviewCloze
+                    key={`${session.id}:${word.topicId}`}
+                    exercises={word.reviewContent.clozeExercises}
+                    answers={view.clozeAnswers}
+                    grades={session.clozeGrades ?? []}
+                    submitted={session.stage === 'cloze_feedback'}
+                    busy={disabled}
+                    onChange={(clozeAnswers) => controller.current?.edit({ clozeAnswers })}
+                    onSubmit={() => { void controller.current?.grade('cloze'); }}
+                    onNext={() => act({ type: 'next' })}
+                    onBlur={flush}
+                  />
+                )}
                 {['translation', 'feedback'].includes(session.stage) && (
                   <form
                     className={styles.translationForm}
@@ -649,7 +678,7 @@ function StudyPage() {
                       void controller.current?.grade();
                     }}
                   >
-                    {word.aiContent.exercises.map((exercise, index) => {
+                    {exercises.map((exercise, index) => {
                       const grade = feedback ? session.grades.find((item) => item.collocationId === exercise.collocationId) : undefined;
                       const presentation = grade ? translationGradePresentation[grade.grade] : undefined;
                       const collapseReview = grade?.grade === 'perfect' || grade?.grade === 'acceptable';
@@ -775,7 +804,7 @@ function StudyPage() {
                       </button>
                       {feedback && (
                         <button type="button" className={styles.secondary} disabled={disabled} onClick={() => act({ type: 'next' })}>
-                          查看完毕，开始听写
+                          {isReview ? '查看完毕，完成本词复习' : '查看完毕，开始听写'}
                         </button>
                       )}
                     </div>
@@ -838,4 +867,13 @@ function StudyPage() {
       )}
     </main>
   );
+}
+
+function ReviewCompleted({ sessionId }: { sessionId: string }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    toast.success('本次复习已完成', { id: `review-completed:${sessionId}` });
+    navigate('/page/learning-agent', { replace: true });
+  }, [navigate, sessionId]);
+  return <p role="status">本次复习已完成，正在返回首页…</p>;
 }

@@ -62,7 +62,7 @@ const completedSummary = {
   suggestions: { status: 'ready', spellingSuggestions: [], translationGroups: [], error: null },
 };
 
-describe('learning route streaming service', () => {
+describe('learning agent service', () => {
   beforeEach(() => {
     accountSession.invalidate();
     accountSession.setSwitching(false);
@@ -71,27 +71,17 @@ describe('learning route streaming service', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-  it('sends authenticated selection identity and accepts only the saved terminal profile', async () => {
-    const fetch = vi.fn(async () => sse(
-      frame('progress', { type: 'progress', stage: 'loading_words', completed: 3, total: 3 }) +
-      frame('rationale_delta', { type: 'rationale_delta', text: '基础优先' }) +
-      frame('done', { type: 'done', profile }),
-    ));
-    vi.stubGlobal('fetch', fetch);
-    const updates: unknown[] = [];
-    await expect(learningAgentService.planRoute(profile, new AbortController().signal, (event) => updates.push(event))).resolves.toEqual(profile);
-    const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(path).toBe('/agent/profile/learning-route');
-    expect(init.headers).toMatchObject({ access_token: 'current-token' });
-    expect(JSON.parse(String(init.body))).toEqual({ bookId: 77, bookRevision: 1 });
-    expect(updates).toHaveLength(2);
-    expect(auth.listeners.size).toBe(0);
-    await accountSession.waitForRequests();
+  it('reads the shared route through the profile without requesting generation', async () => {
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: profile });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getProfile(signal)).resolves.toEqual(profile);
+    expect(get).toHaveBeenCalledWith('/agent/profile', { baseURL: '/', signal });
+    expect(learningAgentService).not.toHaveProperty('planRoute');
   });
 
-  it.each([400, 403, 409, 429, 500, 502, 503, 504])('preserves login for route failure %i', async (code) => {
+  it.each([400, 403, 409, 429, 500, 502, 503, 504])('preserves login for preparation failure %i', async (code) => {
     vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code, message: '请重试' }))));
-    await expect(learningAgentService.planRoute(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code });
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code });
     expect(auth.logout).not.toHaveBeenCalled();
     expect(window.location.href).toBe('/page/learning-agent');
   });
@@ -100,22 +90,22 @@ describe('learning route streaming service', () => {
     vi.stubGlobal('fetch', vi.fn(async () => source === 'http'
       ? new Response(JSON.stringify({ message: '请重新登录' }), { status: 401 })
       : sse(frame('error', { code: 401, message: '请重新登录' }))));
-    await expect(learningAgentService.planRoute(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code: 401 });
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code: 401 });
     expect(auth.logout).toHaveBeenCalledOnce();
     expect(window.location.href).toBe('/page/login');
   });
 
-  it('rejects premature disconnects and profiles from another selection', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('rationale_delta', { text: '未完成' }))));
-    await expect(learningAgentService.planRoute(profile, new AbortController().signal, () => undefined)).rejects.toThrow('连接已中断');
-    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { profile: { ...profile, bookRevision: 3 } }))));
-    await expect(learningAgentService.planRoute(profile, new AbortController().signal, () => undefined)).rejects.toThrow('档案格式异常');
+  it('rejects premature disconnects and malformed preparation results', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('progress', { stage: 'generating', completed: 0, total: 1 }))));
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toThrow('连接已中断');
+    vi.stubGlobal('fetch', vi.fn(async () => sse(frame('done', { topicIds: [3] }))));
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toThrow('准备结果格式异常');
   });
 
   it('cancels a waiting stream when account switching starts and releases request tracking', async () => {
     let cancelled = false;
     vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ cancel() { cancelled = true; } }), { headers: { 'Content-Type': 'text/event-stream' } })));
-    const result = learningAgentService.planRoute(profile, new AbortController().signal, () => undefined);
+    const result = learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined);
     const assertion = expect(result).rejects.toMatchObject({ name: 'AbortError' });
     await Promise.resolve();
     auth.isSwitchingAccount = true;
@@ -131,7 +121,7 @@ describe('learning route streaming service', () => {
       auth.token = 'new-token'; accountSession.invalidate();
       return new Response('{}', { status: 401 });
     }));
-    await expect(learningAgentService.planRoute(profile, new AbortController().signal, () => undefined)).rejects.toThrow('账号会话');
+    await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toThrow('账号会话');
     expect(auth.logout).not.toHaveBeenCalled();
     expect(auth.token).toBe('new-token');
   });
@@ -141,7 +131,7 @@ describe('learning route streaming service', () => {
     vi.stubGlobal('fetch', fetch);
     const controller = new AbortController();
     controller.abort();
-    await expect(learningAgentService.planRoute(profile, controller.signal, () => undefined)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(learningAgentService.prepareWords(profile, controller.signal, () => undefined)).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetch).not.toHaveBeenCalled();
   });
 

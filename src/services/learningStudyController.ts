@@ -1,7 +1,7 @@
 import { ApiError } from './api';
 import { learningAgentService } from './learningAgentService';
 import { draftKey, restoreStudyDraft } from './learningStudy';
-import type { PreparedLearningWord } from './learningPreparation';
+import type { PreparedLearningWord, ClozeAnswers } from './learningPreparation';
 import type {
   GradeCommand,
   LearningStudySession,
@@ -20,6 +20,7 @@ export interface StudyViewState {
   session: LearningStudySession;
   spelling: string;
   translations: Record<string, string>;
+  clozeAnswers: ClozeAnswers;
   busy: boolean;
   saving: boolean;
   dirty: boolean;
@@ -28,7 +29,7 @@ export interface StudyViewState {
   retryRequired: boolean;
 }
 type StudyApi = Pick<typeof learningAgentService, 'studyAction' | 'gradeTranslation' | 'getStudySession'> &
-  Partial<Pick<typeof learningAgentService, 'getOptionMeaning' | 'prepareWord'>>;
+  Partial<Pick<typeof learningAgentService, 'getOptionMeaning' | 'prepareWord' | 'gradeCloze'>>;
 
 export class LearningStudyController {
   private view: StudyViewState;
@@ -76,6 +77,7 @@ export class LearningStudyController {
       session,
       spelling: draft?.spelling ?? session.spelling,
       translations: draft?.translations ?? session.translations,
+      clozeAnswers: draft?.clozeAnswers ?? session.clozeAnswers ?? {},
       busy: false,
       saving: false,
       dirty: Boolean(draft),
@@ -191,6 +193,7 @@ export class LearningStudyController {
           session: restored,
           spelling: restored.spelling,
           translations: restored.translations,
+          clozeAnswers: restored.clozeAnswers ?? {},
           wordResources: { ...this.view.wordResources, [topicId]: { status: 'ready' } },
         });
       })
@@ -223,6 +226,7 @@ export class LearningStudyController {
       stage: session.stage,
       spelling: this.view.spelling,
       translations: this.view.translations,
+      clozeAnswers: this.view.clozeAnswers,
       pendingActionId: this.pendingSave?.command.actionId,
     };
     try {
@@ -241,7 +245,7 @@ export class LearningStudyController {
     };
   }
 
-  edit(patch: { spelling?: string; translations?: Record<string, string> }): void {
+  edit(patch: { spelling?: string; translations?: Record<string, string>; clozeAnswers?: ClozeAnswers }): void {
     if (this.view.busy || this.view.conflict || this.view.session.status !== 'learning') return;
     this.edits++;
     this.publish({ ...patch, dirty: true });
@@ -268,7 +272,7 @@ export class LearningStudyController {
         while ((this.view.dirty || this.pendingSave) && !this.disposed) {
           if (!this.pendingSave) {
             this.pendingSave = {
-              command: { ...this.context(), type: 'save_draft', spelling: this.view.spelling, translations: this.view.translations },
+              command: { ...this.context(), type: 'save_draft', spelling: this.view.spelling, translations: this.view.translations, clozeAnswers: this.view.clozeAnswers },
               edits: this.edits,
             };
           }
@@ -323,7 +327,7 @@ export class LearningStudyController {
       this.pendingAction = null;
       if (command.type === 'spell' && session.stage === 'spelling' && session.lastAnswer === 'incorrect') {
         this.publish({ session, spelling: command.answer, spellingFeedback: { hinted }, dirty: false });
-        await this.feedbackDelay(800);
+        await this.feedbackDelay(3000);
       }
       if (command.type === 'listen' && session.stage === 'listening' && session.lastAnswer === 'incorrect') {
         const option = session.listening?.options.find((item) => item.topicId === command.topicId);
@@ -352,6 +356,7 @@ export class LearningStudyController {
         session,
         spelling: session.spelling,
         translations: session.translations,
+        clozeAnswers: session.clozeAnswers ?? {},
         dirty: false,
         error: '',
         spellingRound,
@@ -371,18 +376,25 @@ export class LearningStudyController {
     }
   }
 
-  async grade(): Promise<void> {
+  async grade(kind: 'translation' | 'cloze' = 'translation'): Promise<void> {
     if (this.view.busy || this.view.conflict || this.view.session.status !== 'learning') return;
     this.publish({ busy: true, error: '', retryRequired: false });
     let submitted = false;
     try {
       await this.flush();
-      const command: GradeCommand = { ...this.context(), answers: this.view.translations };
+      const context = this.context();
       submitted = true;
-      const session = this.mergeResources(
-        await this.api.gradeTranslation(command, this.abort.signal, (progress) => this.publish({ session: progress }))
-      );
-      this.publish({ session, translations: session.translations, spelling: session.spelling, dirty: false });
+      const progress = (session: LearningStudySession) => this.publish({ session });
+      let result: LearningStudySession;
+      if (kind === 'cloze') {
+        if (!this.api.gradeCloze) throw new Error('填空批改暂不可用');
+        result = await this.api.gradeCloze({ ...context, type: 'grade_cloze', answers: this.view.clozeAnswers }, this.abort.signal, progress);
+      } else {
+        const command: GradeCommand = { ...context, answers: this.view.translations };
+        result = await this.api.gradeTranslation(command, this.abort.signal, progress);
+      }
+      const session = this.mergeResources(result);
+      this.publish({ session, translations: session.translations, clozeAnswers: session.clozeAnswers ?? {}, spelling: session.spelling, dirty: false });
     } catch (error) {
       this.failure(error);
       if (!submitted) return;
@@ -393,8 +405,9 @@ export class LearningStudyController {
           this.publish({
             session: latest.session,
             translations: latest.session.translations,
+            clozeAnswers: latest.session.clozeAnswers ?? {},
             dirty: false,
-            ...(latest.session.stage === 'feedback' ? { error: '', retryRequired: false, conflict: false } : {}),
+            ...(latest.session.stage === (kind === 'cloze' ? 'cloze_feedback' : 'feedback') ? { error: '', retryRequired: false, conflict: false } : {}),
           });
         }
       } catch {
@@ -409,6 +422,7 @@ export class LearningStudyController {
     if (this.pendingAction) await this.act(this.pendingAction);
     else if (this.pendingSave || this.view.dirty) await this.flush().catch(() => undefined);
     else if (this.view.session.stage === 'translation') await this.grade();
+    else if (this.view.session.stage === 'cloze') await this.grade('cloze');
     else this.publish({ error: '', retryRequired: false });
   }
 

@@ -67,8 +67,8 @@
 
 ## 4. 后续查阅入口
 
-- 小结统计、AI 输入与提示词：[`study-summary.ts`](../../english-learning-agent/src/study-summary.ts)。
-- 小结保存与历史读取：[`study-summary-repository.ts`](../../english-learning-agent/src/study-summary-repository.ts)。
-- 翻译批注提示词：[`translation-grader.ts`](../../english-learning-agent/src/translation-grader.ts)。
-- 单词学习内容提示词：[`word-generator.ts`](../../english-learning-agent/src/word-generator.ts)。
+- 小结统计与证据汇总：[`summary/builder.ts`](../../english-learning-agent/src/modules/summary/builder.ts)；AI 输入与提示词：[`summary/generator.ts`](../../english-learning-agent/src/modules/summary/generator.ts)。
+- 小结保存与历史读取：[`summary/repository.ts`](../../english-learning-agent/src/modules/summary/repository.ts)。
+- 翻译批注提示词：[`study/translation-grader.ts`](../../english-learning-agent/src/modules/study/translation-grader.ts)。
+- 单词学习内容提示词：[`words/generator.ts`](../../english-learning-agent/src/modules/words/generator.ts)。
 - 小结与历史页面：[`LearningAgentSummary.tsx`](../src/pages/LearningAgentSummary.tsx)、[`LearningAgentSummaryHistory.tsx`](../src/pages/LearningAgentSummaryHistory.tsx)。

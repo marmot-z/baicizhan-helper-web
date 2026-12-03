@@ -1,0 +1,225 @@
+.form {
+  --cloze-control-border: #afc0d6;
+  --cloze-accent: #1d4ed8;
+  --cloze-disabled: #e2e8f0;
+  --cloze-disabled-text: #52637a;
+  display: grid;
+  gap: 24px;
+  padding-top: 4px;
+}
+
+:global(.dark) .form {
+  --cloze-control-border: #60738f;
+  --cloze-accent: #93c5fd;
+  --cloze-disabled: #2d3a50;
+  --cloze-disabled-text: #aebdd1;
+}
+
+.exercise {
+  min-width: 0;
+}
+
+.exercise + .exercise {
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.exerciseHeading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px 12px;
+  margin-bottom: 16px;
+}
+
+.number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.exercise .prompt {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.8;
+}
+
+.result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--answer-incorrect);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.result[data-correct='true'] {
+  color: var(--answer-correct);
+}
+
+.sentence {
+  padding: 14px 20px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 1.0625rem;
+  line-height: 2.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.form .sentence input {
+  display: inline-block;
+  max-width: calc(100% - 8px);
+  min-width: 5ch;
+  margin: 0 4px;
+  padding: 3px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--cloze-control-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  vertical-align: baseline;
+  font: inherit;
+  line-height: 1.7;
+}
+
+.sentence input[data-blank]:focus-visible {
+  outline: 2px solid var(--cloze-accent);
+  outline-offset: 2px;
+  border-bottom-color: var(--cloze-accent);
+}
+
+.sentence input[aria-invalid='true'] {
+  border-bottom-color: var(--answer-incorrect);
+}
+
+.sentence input:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.annotation {
+  margin-top: 16px;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--answer-incorrect);
+  overflow-wrap: anywhere;
+}
+
+.annotationLabel {
+  color: var(--answer-incorrect);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.annotation .feedback {
+  margin: 6px 0 10px;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.8;
+}
+
+.reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  line-height: 1.8;
+}
+
+.referenceLabel {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.referenceAnswer {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.exercise .error {
+  margin: 8px 0 0;
+  color: var(--answer-incorrect);
+  font-size: 0.8rem;
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 168px;
+  min-height: 46px;
+  padding: 10px 24px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.actions button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.actions button:focus-visible {
+  outline: 2px solid var(--cloze-accent);
+  outline-offset: 2px;
+}
+
+.actions button:disabled {
+  background: var(--cloze-disabled);
+  color: var(--cloze-disabled-text);
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .exerciseHeading {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 10px;
+  }
+
+  .result {
+    grid-column: 2;
+  }
+
+  .sentence {
+    padding: 12px 14px;
+    font-size: 1rem;
+  }
+
+  .annotation {
+    padding-left: 12px;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+}

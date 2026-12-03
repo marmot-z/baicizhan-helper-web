@@ -9,7 +9,6 @@ import type { LearningAgentProfile } from '../services/learningAgentService';
 import { useAuthStore } from '../stores/authStore';
 import { limitLearningRouteSummary } from '../utils/learningRouteSummary';
 import LearningAgentBookPicker from './LearningAgentBookPicker';
-import LearningAgentRouteDialog from './LearningAgentRouteDialog';
 import LearningAgentPreparationDialog from './LearningAgentPreparationDialog';
 import styles from './LearningAgent.module.css';
 
@@ -31,10 +30,8 @@ function LearningAgentPage() {
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [routeOpen, setRouteOpen] = useState(false);
   const [preparationOpen, setPreparationOpen] = useState(false);
   const startAction = useRef<HTMLButtonElement>(null);
-  const routeAction = useRef<HTMLButtonElement>(null);
   const bookAction = useRef<HTMLButtonElement>(null);
   const plan = { dailyNew: profile?.dailyNew ?? 10, dailyReview: profile?.dailyReview ?? 5 };
   const [savingPlan, setSavingPlan] = useState(false);
@@ -170,9 +167,7 @@ function LearningAgentPage() {
             <h3>学习路线概要</h3>
             {profile?.learningRoute && <p>{limitLearningRouteSummary(profile.learningRoute)}</p>}
             {profile && !profile.learningRoute && (
-              <button ref={routeAction} className={styles.secondaryAction} type="button" aria-haspopup="dialog" onClick={() => setRouteOpen(true)}>
-                生成学习路线
-              </button>
+              <p>暂未规划，当前按词书原顺序学习</p>
             )}
           </section>
 
@@ -247,7 +242,7 @@ function LearningAgentPage() {
           学习小结
         </button>
         <button ref={startAction} className={styles.startButton} type="button"
-          disabled={(!profile?.studySession && (!profile?.wordOrder?.length || plan.dailyNew === 0)) || isEditing || savingPlan}
+          disabled={!profile || (!profile.studySession && plan.dailyNew === 0 && plan.dailyReview === 0) || isEditing || savingPlan}
           onClick={() => profile?.studySession?.status === 'learning' ? enterStudy() : setPreparationOpen(true)}>
           {profile?.studySession ? '继续学习' : '开始学习'}
         </button>
@@ -260,17 +255,6 @@ function LearningAgentPage() {
           onSelected={(updatedProfile) => {
             setProfile(updatedProfile);
             closeBookPicker();
-            if (!updatedProfile.studySession) setRouteOpen(true);
-          }}
-        />
-      )}
-      {routeOpen && profile && (
-        <LearningAgentRouteDialog
-          profile={profile}
-          onSaved={setProfile}
-          onClose={() => {
-            setRouteOpen(false);
-            window.requestAnimationFrame(() => (routeAction.current ?? bookAction.current)?.focus());
           }}
         />
       )}

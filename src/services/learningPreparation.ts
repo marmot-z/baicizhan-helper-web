@@ -23,10 +23,20 @@ export interface LearningAiContent {
   exercises: { collocationId: string; chinese: string; referenceEn: string; hint: string }[];
 }
 
+export interface LearningReviewContent {
+  clozeExercises: { collocationId: string; chinese: string; parts: string[]; answers: string[] }[];
+  exercises: LearningAiContent['exercises'];
+}
+export type ClozeAnswers = Record<string, string[]>;
+export interface ClozeGrade { collocationId: string; correct: boolean; feedback: string }
+
+export const translationExercises = (word: PreparedLearningWord) => word.reviewContent?.exercises ?? word.aiContent.exercises;
+
 export interface PreparedLearningWord {
   topicId: number;
   details: LearningWordDetails;
   aiContent: LearningAiContent;
+  reviewContent?: LearningReviewContent;
 }
 
 export interface LearningPreparationResult {
@@ -104,10 +114,30 @@ export function isPreparedWord(value: unknown): value is PreparedLearningWord {
     aiContent.exercises.length !== aiContent.collocations.length
   )
     return false;
+  if (value.reviewContent !== undefined && !isReviewContent(value.reviewContent, aiContent.collocations)) return false;
   const ids = new Set(aiContent.collocations.map((item) => item.collocationId));
   return (
     ids.size === aiContent.collocations.length &&
     new Set(aiContent.exercises.map((item) => item.collocationId)).size === ids.size &&
     aiContent.exercises.every((item) => ids.has(item.collocationId))
   );
+}
+
+export function isClozeAnswers(value: unknown): value is ClozeAnswers {
+  return isRecord(value) && Object.keys(value).length <= 3 && Object.values(value).every((answers) =>
+    Array.isArray(answers) && answers.length <= 8 && answers.every((answer) => typeof answer === 'string' && answer.length <= 200));
+}
+
+function isReviewContent(value: unknown, collocations: Record<string, unknown>[]): value is LearningReviewContent {
+  if (!isRecord(value) || !Array.isArray(value.clozeExercises) || !Array.isArray(value.exercises)) return false;
+  const ids = new Set(collocations.map((item) => item.collocationId));
+  const matches = (items: unknown[]) => items.length === ids.size && new Set(items.map((item) =>
+    isRecord(item) ? item.collocationId : null)).size === ids.size && items.every((item) => isRecord(item) && ids.has(item.collocationId));
+  return matches(value.clozeExercises) && matches(value.exercises) &&
+    objects(value.exercises, ['collocationId', 'chinese', 'referenceEn', 'hint']) && value.clozeExercises.every((item) =>
+      isRecord(item) && typeof item.chinese === 'string' && item.chinese.trim() &&
+      Array.isArray(item.parts) && Array.isArray(item.answers) && item.answers.length >= 1 && item.answers.length <= 8 &&
+      item.parts.length === item.answers.length + 1 && item.parts.every((part) => typeof part === 'string') &&
+      item.parts.some((part) => typeof part === 'string' && part.trim()) &&
+      item.answers.every((answer) => typeof answer === 'string' && answer.trim()));
 }

@@ -69,7 +69,7 @@ export default function LearningAgentPreparationDialog({
   const title = view.busy ? '正在准备学习' : noWords ? '暂无学习单词' : failed ? '准备失败' : '准备就绪';
   const bookName = profile.book?.name ?? `词书 #${bookId}`;
   let message = '学习内容已准备好，即将进入学习。';
-  if (noWords) message = dailyNew === 0 ? '每日新学为 0，暂无新词需要准备。' : '当前学习路线已学完。';
+  if (noWords) message = '当前暂无需要学习或复习的单词。';
   else if (failed) message = view.error || '学习内容暂时无法准备，请重试。';
   return (
     <dialog

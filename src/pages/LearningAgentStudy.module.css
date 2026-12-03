@@ -545,6 +545,14 @@
   position: relative;
   display: inline-flex;
 }
+.page .stageHelpButton {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+}
 .page .helpButton {
   border: 0;
   padding: 4px;

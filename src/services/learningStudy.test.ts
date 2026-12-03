@@ -357,16 +357,18 @@ describe('Agent study drafts and request ordering', () => {
     client.dispose();
   });
 
-  it('briefly retains a wrong spelling before clearing it and starting a new pronunciation round', async () => {
+  it.each([false, true])('retains wrong spelling feedback for three seconds before retrying (hinted: %s)', async (hinted) => {
     vi.useFakeTimers();
-    const f = fixture({ ...session(), spellingHint: true, spelling: '_vo_d' });
+    const f = fixture({ ...session(), spellingHint: hinted, spelling: hinted ? '_vo_d' : '' });
     const client = f.makeClient();
     f.api.studyAction.mockResolvedValueOnce({ ...session(), revision: 4, lastAnswer: 'incorrect' });
     const pending = client.act({ type: 'spell', answer: 'avoad' });
     await vi.advanceTimersByTimeAsync(0);
-    expect(client.snapshot()).toMatchObject({ spelling: 'avoad', spellingFeedback: { hinted: true }, busy: true, spellingRound: 0 });
-    await vi.advanceTimersByTimeAsync(799);
-    expect(client.snapshot().spelling).toBe('avoad');
+    expect(client.snapshot()).toMatchObject({ spelling: 'avoad', spellingFeedback: { hinted }, busy: true, spellingRound: 0 });
+    await client.act({ type: 'spell', answer: 'avoid' });
+    expect(f.api.studyAction).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(client.snapshot()).toMatchObject({ spelling: 'avoad', spellingFeedback: { hinted }, busy: true });
     await vi.advanceTimersByTimeAsync(1);
     await pending;
     expect(client.snapshot()).toMatchObject({ spelling: '', spellingFeedback: null, busy: false, spellingRound: 1 });
@@ -520,5 +522,83 @@ describe('Agent study drafts and request ordering', () => {
     expect(isStudySession(session())).toBe(true);
     expect(isStudySession({ ...session(), topicIds: [99] })).toBe(false);
     expect(isStudySession({ ...session(), grades: [{ grade: 'unknown' }] })).toBe(false);
+  });
+});
+
+describe('Agent review drafts and grading', () => {
+  const reviewSession = () => {
+    const initial = session();
+    initial.reviewTopicIds = [11];
+    initial.stage = 'cloze';
+    initial.clozeAnswers = { u1: ['', ''] };
+    initial.clozeGrades = [];
+    initial.words[0].reviewContent = {
+      clozeExercises: [{ collocationId: 'u1', chinese: '她避免喝茶。', parts: ['She ', ' drinking ', '.'], answers: ['avoids', 'tea'] }],
+      exercises: [{ collocationId: 'u1', chinese: '我们避免夜间开车。', referenceEn: 'We avoid driving at night.', hint: '动名词' }],
+    };
+    return initial;
+  };
+
+  it('validates review snapshots and rejects malformed blanks or mismatched review identities', () => {
+    const initial = reviewSession();
+    expect(isStudySession(initial)).toBe(true);
+    expect(isStudySession({ ...initial, reviewTopicIds: [] })).toBe(false);
+    const invalid = structuredClone(initial);
+    invalid.words[0].reviewContent!.clozeExercises[0].parts.pop();
+    expect(isStudySession(invalid)).toBe(false);
+    expect(isStudySession({ ...initial, clozeAnswers: { u1: 'wrong shape' } })).toBe(false);
+  });
+
+  it('journals and saves cloze input before invoking the dedicated grader and restores committed feedback after disconnect', async () => {
+    const initial = reviewSession();
+    let remote = structuredClone(initial);
+    const storage = new Map<string, string>();
+    const api = {
+      studyAction: vi.fn(async (command: StudyCommand) => {
+        if (command.type === 'save_draft') remote = {
+          ...remote, revision: remote.revision + 1, lastActionId: command.actionId, clozeAnswers: command.clozeAnswers,
+        };
+        return structuredClone(remote);
+      }),
+      gradeTranslation: vi.fn(),
+      gradeCloze: vi.fn(async (command: { answers: Record<string, string[]>; expectedRevision: number }) => {
+        expect(command.expectedRevision).toBe(remote.revision);
+        expect(command.answers).toEqual({ u1: ['avoids', 'tea'] });
+        remote = { ...remote, stage: 'cloze_feedback', revision: remote.revision + 2, clozeGrades: [{ collocationId: 'u1', correct: true, feedback: '' }] };
+        throw new Error('connection lost after commit');
+      }),
+      getStudySession: vi.fn(async () => ({ bookRevision: 1, session: structuredClone(remote) })),
+    };
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => {}, {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => { storage.set(key, value); },
+      removeItem: (key) => { storage.delete(key); },
+    }, api);
+    client.edit({ clozeAnswers: { u1: ['avoids', 'tea'] } });
+    expect(restoreStudyDraft(initial, storage.get(draftKey(initial)) ?? null)?.clozeAnswers).toEqual({ u1: ['avoids', 'tea'] });
+    await client.grade('cloze');
+    expect(api.studyAction).toHaveBeenCalledTimes(1);
+    expect(api.gradeCloze).toHaveBeenCalledTimes(1);
+    expect(api.gradeTranslation).not.toHaveBeenCalled();
+    expect(client.snapshot().session.stage).toBe('cloze_feedback');
+    expect(client.snapshot().retryRequired).toBe(false);
+    expect(client.snapshot().clozeAnswers).toEqual({ u1: ['avoids', 'tea'] });
+    client.dispose();
+  });
+
+  it('preloads one word across the review to new-word boundary without overwriting cloze drafts', async () => {
+    const initial = reviewSession();
+    initial.topicIds = [11, 12, 13];
+    const next = structuredClone(session().words[0]); next.topicId = 12; next.details.topicId = 12; next.details.topicKey.topic_id = 12;
+    const f = fixture(initial);
+    const prepareWord = vi.fn(async (_command: LearningWordPreparationCommand) => next);
+    const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => {}, f.storage, { ...f.api, prepareWord });
+    client.edit({ clozeAnswers: { u1: ['avoid', 'tea'] } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(prepareWord).toHaveBeenCalledTimes(1);
+    expect(prepareWord.mock.calls[0]?.[0].topicId).toBe(12);
+    expect(client.snapshot().clozeAnswers).toEqual({ u1: ['avoid', 'tea'] });
+    expect(client.snapshot().session.words.map((word) => word.topicId)).toEqual([11, 12]);
+    client.dispose();
   });
 });

@@ -1,3 +1,4 @@
+import type { ClozeCommand } from './learningStudy';
 import type { UserBookBasicInfo } from '../types';
 import { ApiError, ApiService } from './api';
 import { accountSession } from './accountSession';
@@ -39,11 +40,6 @@ function isPreparationProgress(value: Record<string, unknown>): boolean {
     Number(value.total) >= Number(value.completed)
   );
 }
-
-export type LearningRouteStage = 'loading_words' | 'planning' | 'ordering' | 'saving';
-export type LearningRouteUpdate =
-  | { type: 'progress'; stage: LearningRouteStage; completed: number; total: number }
-  | { type: 'rationale_delta'; text: string };
 
 async function streamAgent<T>(
   endpoint: string,
@@ -232,6 +228,25 @@ export const learningAgentService = {
     );
   },
 
+  gradeCloze(
+    command: ClozeCommand,
+    signal: AbortSignal,
+    onProgress: (session: LearningStudySession) => void
+  ): Promise<LearningStudySession> {
+    return streamAgent(
+      'study-session/grade-cloze',
+      { bookId: 0, bookRevision: command.bookRevision },
+      signal,
+      (event, value) => {
+        if (event !== 'progress' && event !== 'done') return;
+        if (!isStudySession(value.session) || value.session.id !== command.sessionId) throw new Error('批改结果格式异常，请重试');
+        if (event === 'done') return value.session;
+        onProgress(value.session);
+      },
+      command
+    );
+  },
+
   async getProfile(signal: AbortSignal): Promise<LearningAgentProfile | null> {
     const { data } = await ApiService.get<LearningAgentProfile | null>(profilePath, { baseURL: '/', signal });
     return data;
@@ -245,42 +260,6 @@ export const learningAgentService = {
   async savePlan(plan: { dailyNew: number; dailyReview: number }): Promise<LearningAgentProfile> {
     const { data } = await ApiService.put<LearningAgentProfile>(`${profilePath}/plan`, plan, { baseURL: '/' });
     return data;
-  },
-
-  planRoute(
-    profile: Pick<LearningAgentProfile, 'bookId' | 'bookRevision'>,
-    signal: AbortSignal,
-    onUpdate: (event: LearningRouteUpdate) => void
-  ): Promise<LearningAgentProfile> {
-    return streamAgent('learning-route', profile, signal, (event, value) => {
-      if (event === 'done') {
-        const saved = value.profile;
-        if (
-          !isRecord(saved) ||
-          saved.bookId !== profile.bookId ||
-          saved.bookRevision !== profile.bookRevision ||
-          typeof saved.learningRoute !== 'string' ||
-          !saved.learningRoute.trim() ||
-          !isTopicIds(saved.wordOrder) ||
-          !saved.wordOrder.length
-        ) {
-          throw new Error('保存后的学习档案格式异常，请重新加载页面');
-        }
-        return saved as unknown as LearningAgentProfile;
-      }
-      if (event === 'rationale_delta' && typeof value.text === 'string') {
-        onUpdate({ type: 'rationale_delta', text: value.text });
-      } else if (
-        event === 'progress' &&
-        ['loading_words', 'planning', 'ordering', 'saving'].includes(String(value.stage)) &&
-        Number.isSafeInteger(value.completed) &&
-        Number.isSafeInteger(value.total) &&
-        Number(value.completed) >= 0 &&
-        Number(value.total) >= 0
-      ) {
-        onUpdate(value as unknown as LearningRouteUpdate);
-      }
-    });
   },
 
   prepareWords(

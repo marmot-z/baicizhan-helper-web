@@ -1,5 +1,5 @@
-import { isPreparedWord, isRecord, isTopicIds } from './learningPreparation';
-import type { PreparedLearningWord } from './learningPreparation';
+import { isPreparedWord, isRecord, isTopicIds, isClozeAnswers } from './learningPreparation';
+import type { PreparedLearningWord, ClozeAnswers, ClozeGrade } from './learningPreparation';
 import { isTranslationErrorSpans } from './translationErrors';
 import type { TranslationErrorSpan } from './translationErrors';
 
@@ -11,6 +11,9 @@ export const stageLabels = {
   translation: '翻译句子',
   feedback: '翻译批改',
   listening: '例句听写',
+  cloze: '搭配填空',
+  cloze_feedback: '填空批改',
+  review_usage: '回顾单词用法',
   completed: '学习完成',
 };
 export interface TranslationGrade {
@@ -28,6 +31,9 @@ export interface LearningStudySession {
   lastActionId?: string | null;
   status: 'preparing' | 'learning' | 'completed';
   topicIds: number[];
+  reviewTopicIds?: number[];
+  clozeAnswers?: ClozeAnswers;
+  clozeGrades?: ClozeGrade[];
   words: PreparedLearningWord[];
   currentIndex: number;
   stage: keyof typeof stageLabels;
@@ -54,7 +60,7 @@ export interface StudyCommandContext {
   actionId: string;
 }
 export type StudyActionPayload =
-  | { type: 'save_draft'; spelling: string; translations: Record<string, string> }
+  | { type: 'save_draft'; spelling: string; translations: Record<string, string>; clozeAnswers?: ClozeAnswers }
   | { type: 'hint'; collocationId?: string }
   | { type: 'next' }
   | { type: 'previous' }
@@ -63,6 +69,7 @@ export type StudyActionPayload =
   | { type: 'skip'; reason: 'missing_resource' | 'playback_error' };
 export type StudyCommand = StudyCommandContext & StudyActionPayload;
 export type GradeCommand = StudyCommandContext & { answers: Record<string, string> };
+export type ClozeCommand = StudyCommandContext & { type: 'grade_cloze'; answers: ClozeAnswers };
 
 const stringRecord = (value: unknown): value is Record<string, string> =>
   isRecord(value) && Object.values(value).every((item) => typeof item === 'string');
@@ -130,6 +137,14 @@ export function isStudySession(value: unknown): value is LearningStudySession {
   )
     return false;
   const topicIds = value.topicIds;
+  const reviewIds = value.reviewTopicIds ?? [];
+  if (!isTopicIds(reviewIds) || reviewIds.some((id, index) => id !== topicIds[index]) ||
+    (value.clozeAnswers !== undefined && !isClozeAnswers(value.clozeAnswers)) ||
+    (value.clozeGrades !== undefined && (!Array.isArray(value.clozeGrades) || !value.clozeGrades.every((item) =>
+      isRecord(item) && typeof item.collocationId === 'string' && typeof item.correct === 'boolean' && typeof item.feedback === 'string')))) return false;
+  if (value.words.some((word) => Boolean(word.reviewContent) !== reviewIds.includes(word.topicId))) return false;
+  if (['cloze', 'cloze_feedback', 'review_usage'].includes(String(value.stage)) &&
+    !reviewIds.includes(value.topicIds[Number(value.currentIndex)])) return false;
   const translations = value.translations;
   if (value.grades.some((item) => isRecord(item) && typeof item.collocationId === 'string' &&
     !isTranslationErrorSpans(item.errorSpans, translations[item.collocationId] ?? ''))) return false;
@@ -159,6 +174,7 @@ export interface StudyDraft {
   stage: string;
   spelling: string;
   translations: Record<string, string>;
+  clozeAnswers?: ClozeAnswers;
   pendingActionId?: string;
 }
 export const draftKey = (session: Pick<LearningStudySession, 'userId' | 'bookId' | 'id'>) =>
@@ -179,7 +195,8 @@ export function restoreStudyDraft(session: LearningStudySession, raw: string | n
       typeof value.spelling !== 'string' ||
       !stringRecord(value.translations) ||
       session.grading ||
-      !['spelling', 'translation', 'feedback'].includes(session.stage)
+      !['spelling', 'translation', 'feedback', 'cloze'].includes(session.stage) ||
+      (value.clozeAnswers !== undefined && !isClozeAnswers(value.clozeAnswers))
     )
       return null;
     return { ...value, revision: session.revision, stage: session.stage } as unknown as StudyDraft;

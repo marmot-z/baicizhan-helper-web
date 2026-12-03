@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
             // Propagate cancellation even before the Agent sends SSE headers.
             proxy.on('proxyReq', (proxyRequest, request, response) => {
               const path = request.url?.split('?', 1)[0] ?? '';
-              if (!['/api/learning-agent/profile/learning-route', '/api/learning-agent/profile/prepare-words', '/api/learning-agent/profile/study-session/prepare-word', '/api/learning-agent/profile/study-session/grade-translation'].includes(path) && !/^\/api\/learning-agent\/profile\/study-summaries\/[^/]+\/generate$/.test(path)) return;
+              if (!['/api/learning-agent/profile/prepare-words', '/api/learning-agent/profile/study-session/prepare-word', '/api/learning-agent/profile/study-session/grade-translation', '/api/learning-agent/profile/study-session/grade-cloze'].includes(path) && !/^\/api\/learning-agent\/profile\/study-summaries\/[^/]+\/generate$/.test(path) && !/^\/api\/learning-agent\/internal\/books\/[^/]+\/learning-route$/.test(path)) return;
               const onClose = () => {
                 if (!response.writableEnded) proxyRequest.destroy();
               };
