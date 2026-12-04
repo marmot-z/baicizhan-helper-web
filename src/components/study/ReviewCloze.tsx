@@ -4,12 +4,13 @@ import { faArrowRight, faCircleCheck, faCircleExclamation } from '@fortawesome/f
 import type { ClozeAnswers, ClozeGrade, LearningReviewContent } from '../../services/learningPreparation';
 import styles from './ReviewCloze.module.css';
 
-export function ReviewCloze({ exercises, answers, grades, submitted, busy, onChange, onSubmit, onNext, onBlur }: {
+export function ReviewCloze({ exercises, answers, grades, submitted, busy, isLastWord, onChange, onSubmit, onNext, onBlur }: {
   exercises: LearningReviewContent['clozeExercises'];
   answers: ClozeAnswers;
   grades: ClozeGrade[];
   submitted: boolean;
   busy: boolean;
+  isLastWord: boolean;
   onChange: (answers: ClozeAnswers) => void;
   onSubmit: () => void;
   onNext: () => void;
@@ -17,7 +18,6 @@ export function ReviewCloze({ exercises, answers, grades, submitted, busy, onCha
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [validated, setValidated] = useState(false);
-  const hasErrors = grades.some((item) => !item.correct);
   return (
     <form ref={form} className={styles.form} noValidate onSubmit={(event) => {
       event.preventDefault();
@@ -87,7 +87,7 @@ export function ReviewCloze({ exercises, answers, grades, submitted, busy, onCha
       <div className={styles.actions}>
         {!submitted ? <button type="submit" disabled={busy}>{busy ? '批改中…' : '提交填空'}</button> : (
           <button type="button" disabled={busy} onClick={onNext}>
-            {hasErrors ? '回顾单词用法' : '开始翻译'}
+            {isLastWord ? '完成复习' : '下一词'}
             <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
           </button>
         )}

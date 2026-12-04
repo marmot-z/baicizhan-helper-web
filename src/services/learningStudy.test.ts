@@ -14,6 +14,7 @@ import { LearningStudyController } from './learningStudyController';
 import { draftKey, isStudySession, restoreStudyDraft } from './learningStudy';
 import type { LearningStudySession, StudyCommand } from './learningStudy';
 import type { LearningWordPreparationCommand, PreparedLearningWord } from './learningPreparation';
+import { translationExercises } from './learningPreparation';
 
 function session(): LearningStudySession {
   return {
@@ -534,7 +535,6 @@ describe('Agent review drafts and grading', () => {
     initial.clozeGrades = [];
     initial.words[0].reviewContent = {
       clozeExercises: [{ collocationId: 'u1', chinese: '她避免喝茶。', parts: ['She ', ' drinking ', '.'], answers: ['avoids', 'tea'] }],
-      exercises: [{ collocationId: 'u1', chinese: '我们避免夜间开车。', referenceEn: 'We avoid driving at night.', hint: '动名词' }],
     };
     return initial;
   };
@@ -542,6 +542,12 @@ describe('Agent review drafts and grading', () => {
   it('validates review snapshots and rejects malformed blanks or mismatched review identities', () => {
     const initial = reviewSession();
     expect(isStudySession(initial)).toBe(true);
+    expect(translationExercises(initial.words[0])).toEqual([]);
+    const legacyContent = { ...initial.words[0].reviewContent!, exercises: initial.words[0].aiContent.exercises };
+    const legacy = structuredClone(initial);
+    legacy.words[0].reviewContent = legacyContent;
+    expect(isStudySession(legacy)).toBe(true);
+    expect(translationExercises(legacy.words[0])).toEqual([]);
     expect(isStudySession({ ...initial, reviewTopicIds: [] })).toBe(false);
     const invalid = structuredClone(initial);
     invalid.words[0].reviewContent!.clozeExercises[0].parts.pop();
@@ -586,12 +592,30 @@ describe('Agent review drafts and grading', () => {
     client.dispose();
   });
 
+  it('confirms cloze feedback directly into completion without requesting translation grading', async () => {
+    const initial = reviewSession();
+    initial.stage = 'cloze_feedback';
+    initial.clozeAnswers = { u1: ['avoid', 'tea'] };
+    initial.clozeGrades = [{ collocationId: 'u1', correct: false, feedback: '第1空应填 avoids。' }];
+    const f = fixture(initial);
+    f.api.studyAction.mockResolvedValueOnce({ ...initial, currentIndex: 1, stage: 'completed', status: 'completed', revision: 4 });
+    const client = f.makeClient();
+    await client.act({ type: 'next' });
+    expect(client.snapshot().session.status).toBe('completed');
+    expect(f.api.studyAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'next' }), expect.any(AbortSignal));
+    expect(f.api.gradeTranslation).not.toHaveBeenCalled();
+    client.dispose();
+  });
+
   it('preloads one word across the review to new-word boundary without overwriting cloze drafts', async () => {
     const initial = reviewSession();
     initial.topicIds = [11, 12, 13];
     const next = structuredClone(session().words[0]); next.topicId = 12; next.details.topicId = 12; next.details.topicKey.topic_id = 12;
     const f = fixture(initial);
-    const prepareWord = vi.fn(async (_command: LearningWordPreparationCommand) => next);
+    const prepareWord = vi.fn(async (command: LearningWordPreparationCommand) => {
+      expect(command.topicId).toBe(12);
+      return next;
+    });
     const client = new LearningStudyController({ bookRevision: 1, session: initial }, () => {}, f.storage, { ...f.api, prepareWord });
     client.edit({ clozeAnswers: { u1: ['avoid', 'tea'] } });
     await new Promise((resolve) => setTimeout(resolve, 0));

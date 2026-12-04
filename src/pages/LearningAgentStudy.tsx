@@ -469,7 +469,7 @@ function StudyPage() {
                     </button>
                   </div>
                 )}
-                {['collocations', 'review_usage'].includes(session.stage) && collocation && (
+                {!isReview && session.stage === 'collocations' && collocation && (
                   <div className={styles.collocationLesson}>
                     <div className={styles.collocationReader}>
                       {session.collocationIndex > 0 && (
@@ -505,7 +505,7 @@ function StudyPage() {
                     </div>
                     {session.collocationIndex + 1 === word.aiContent.collocations.length && (
                       <button type="button" className={styles.primary} disabled={disabled} onClick={() => act({ type: 'next' })}>
-                        {session.stage === 'review_usage' ? '开始翻译' : '开始拼写'}
+                        开始拼写
                       </button>
                     )}
                   </div>
@@ -654,13 +654,14 @@ function StudyPage() {
                     grades={session.clozeGrades ?? []}
                     submitted={session.stage === 'cloze_feedback'}
                     busy={disabled}
+                    isLastWord={session.currentIndex + 1 === session.topicIds.length}
                     onChange={(clozeAnswers) => controller.current?.edit({ clozeAnswers })}
                     onSubmit={() => { void controller.current?.grade('cloze'); }}
                     onNext={() => act({ type: 'next' })}
                     onBlur={flush}
                   />
                 )}
-                {['translation', 'feedback'].includes(session.stage) && (
+                {!isReview && ['translation', 'feedback'].includes(session.stage) && (
                   <form
                     className={styles.translationForm}
                     noValidate
@@ -810,7 +811,7 @@ function StudyPage() {
                     </div>
                   </form>
                 )}
-                {session.stage === 'listening' && (
+                {!isReview && session.stage === 'listening' && (
                   <div className={styles.listeningArea}>
                     {session.listening ? (
                       <>
