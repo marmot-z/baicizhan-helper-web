@@ -613,13 +613,6 @@
 .page .translationHintButton:hover {
   opacity: 1;
 }
-.card .translationHint {
-  color: var(--muted);
-  opacity: 0.75;
-  font-size: 0.8rem;
-  margin: 6px auto 12px;
-  max-width: 560px;
-}
 .translationAnswer {
   display: inline-grid;
   min-width: min(320px, 100%);
@@ -850,15 +843,63 @@
 }
 
 .collocationLesson {
-  text-align: center;
-  padding: 12px 0 8px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 4px 0 8px;
 }
-.collocationReader {
-  position: relative;
-  padding: 8px 42px 28px;
+.collocationHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.card .collocationWord {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.collocationHeading > span {
+  flex-shrink: 0;
+  font-size: 0.875rem;
+}
+.collocationList {
+  list-style: none;
+  margin: 24px 0;
+  padding: 0;
+}
+.collocationItem {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  padding: 20px 0;
+}
+.collocationItem:first-child {
+  padding-top: 0;
+}
+.collocationItem:last-child {
+  padding-bottom: 0;
+}
+.collocationItem + .collocationItem {
+  border-top: 1px solid var(--border);
+}
+.collocationNumber {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.collocationBody {
+  min-width: 0;
 }
 .card .collocationPhrase {
-  margin: 8px 0;
+  margin: 0;
+  font-size: clamp(1.1rem, 2.5vw, 1.25rem);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -866,17 +907,15 @@
   color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.65;
-  max-width: 560px;
-  margin: 8px auto 24px;
+  margin: 6px 0 0;
 }
 .collocationExample {
   box-sizing: border-box;
-  max-width: 560px;
-  margin: 24px auto 0;
-  padding: 18px 20px;
+  margin: 12px 0 0;
+  padding: 14px 16px;
   border-radius: 12px;
   background: var(--soft);
-  text-align: center;
+  text-align: left;
 }
 .card .collocationExample p {
   margin: 0;
@@ -889,42 +928,14 @@
   margin-top: 8px;
   font-size: 0.875rem;
 }
-.page .collocationArrow {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 36px;
-  padding: 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  opacity: 0.5;
-  font-size: 0.9rem;
-}
-.page .collocationArrow:hover:enabled {
-  opacity: 1;
-  background: var(--soft);
-}
-.collocationPrevious {
-  left: 0;
-}
-.collocationNext {
-  right: 0;
+.collocationActions {
+  text-align: center;
 }
 @media (max-width: 520px) {
-  .collocationReader {
-    padding-inline: 30px;
+  .collocationItem {
+    gap: 8px;
   }
   .collocationExample {
-    padding: 16px;
-  }
-  .page .collocationArrow {
-    width: 26px;
-    padding: 5px;
+    padding: 12px;
   }
 }

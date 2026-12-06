@@ -88,7 +88,7 @@ function SummaryHistoryPage() {
         <section className={styles.card} aria-labelledby="summary-history-title">
           <h2 id="summary-history-title">{profile?.book?.name ?? (profile ? `词书 #${profile.bookId}` : '还未选择词书')}</h2>
           <p>按完成时间排列，每轮学习的小结都保存在这里。</p>
-          {!items.length && <p className={styles.muted}>{profile ? '这本词书还没有已完成的学习批次。完成一轮新词学习后，就可以在这里回顾。' : '先返回 Agent 首页选择词书，开始一轮学习。'}</p>}
+          {!items.length && <p className={styles.muted}>{profile ? '这本词书还没有已完成的学习批次。完成一轮学习或复习后，就可以在这里回顾。' : '先返回 Agent 首页选择词书，开始一轮学习。'}</p>}
           <ul className={styles.historyList}>
             {items.map((item) => (
               <li key={item.sessionId}>

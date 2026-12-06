@@ -48,6 +48,18 @@ function annotatedFixture(): StudySummary {
   return summary;
 }
 
+function reviewFixture(): StudySummary {
+  const summary = fixture();
+  summary.newTopicIds = [];
+  summary.reviewTopicIds = [3];
+  summary.words[0].learningCount = 3;
+  summary.words[0].spelling.errors = 1;
+  summary.words[0].spelling.attempts = 2;
+  summary.words[0].listening = { attempts: null, errors: null, correct: null, skipped: false, skipReason: null };
+  summary.metrics.spellingErrors = 1;
+  return summary;
+}
+
 describe('learning summary validation', () => {
   it('accepts priority metadata and legacy reports but rejects unknown priority values', () => {
     const summary = fixture();
@@ -80,11 +92,36 @@ describe('learning summary validation', () => {
   it('accepts missing word snapshots only when records are explicitly incomplete', () => {
     const summary = fixture();
     summary.totalWords = 2;
+    summary.newTopicIds.push(4);
     expect(isStudySummary(summary)).toBe(false);
     summary.incompleteRecords = true;
     expect(isStudySummary(summary)).toBe(true);
     summary.totalWords = 0;
     expect(isStudySummary(summary)).toBe(false);
+  });
+
+  it('accepts saved learning rounds and legacy reports without a count, but rejects invalid counts', () => {
+    const summary = fixture();
+    expect(isStudySummary(summary)).toBe(true);
+    summary.words[0].learningCount = null;
+    expect(isStudySummary(summary)).toBe(true);
+    summary.words[0].learningCount = 3;
+    expect(isStudySummary(summary)).toBe(true);
+    for (const learningCount of [0, -1, 1.5, '3']) {
+      expect(isStudySummary({ ...summary, words: [{ ...summary.words[0], learningCount }] })).toBe(false);
+    }
+  });
+
+  it('requires disjoint selected identities and a total covering both new and review words', () => {
+    const summary = fixture();
+    expect(isStudySummary({ ...summary, reviewTopicIds: [3] })).toBe(false);
+    expect(isStudySummary({ ...summary, totalWords: 2, reviewTopicIds: [3], incompleteRecords: true })).toBe(false);
+    expect(isStudySummary({ ...summary, reviewTopicIds: [4] })).toBe(false);
+    expect(isStudySummary({ ...summary, newTopicIds: [4] })).toBe(false);
+    summary.reviewTopicIds = [4];
+    summary.totalWords = 2;
+    summary.incompleteRecords = true;
+    expect(isStudySummary(summary)).toBe(true);
   });
 
   it.each(['topic', 'kind', 'answer', 'grade', 'question'])('rejects a translation evidence %s mismatch', (field) => {
@@ -127,12 +164,21 @@ describe('learning summary validation', () => {
     expect(isStudySummary(summary)).toBe(false);
   });
 
-  it('rejects spelling advice below the two-error threshold and duplicate words', () => {
+  it('keeps the new-word two-error threshold and rejects duplicate spelling advice', () => {
     const summary = fixture();
     summary.words[0].spelling.errors = 1;
     expect(isStudySummary(summary)).toBe(false);
     summary.words[0].spelling.errors = 2;
     summary.suggestions.spellingSuggestions.push(summary.suggestions.spellingSuggestions[0]);
+    expect(isStudySummary(summary)).toBe(false);
+  });
+
+  it('accepts spelling advice after one review error and rejects advice without a recorded error', () => {
+    const summary = reviewFixture();
+    expect(isStudySummary(summary)).toBe(true);
+    summary.words[0].spelling.errors = 0;
+    expect(isStudySummary(summary)).toBe(false);
+    summary.words[0].spelling.errors = null;
     expect(isStudySummary(summary)).toBe(false);
   });
 
@@ -164,6 +210,78 @@ describe('learning summary validation', () => {
 });
 
 describe('learning summary presentation', () => {
+  it('shows both word types with saved learning rounds and a New badge only on new words', () => {
+    const summary = fixture();
+    summary.words[0].learningCount = 1;
+    const review = reviewFixture().words[0];
+    review.topicId = 4;
+    review.word = 'remember';
+    review.translations = [];
+    summary.words.unshift(review);
+    summary.reviewTopicIds = [4];
+    summary.totalWords = 2;
+    expect(isStudySummary(summary)).toBe(true);
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain('新学 1 词 · 复习 1 词');
+    expect(markup).toContain('<th scope="col">学习轮数</th>');
+    expect(markup).toContain('第 1 轮');
+    expect(markup).toContain('第 3 轮');
+    const rows = markup.match(/<tr>.*?<\/tr>/g) ?? [];
+    const reviewRow = rows.find((row) => row.includes('<strong lang="en">remember</strong>'))!;
+    const newRow = rows.find((row) => row.includes('<strong lang="en">avoid</strong>'))!;
+    expect(reviewRow).not.toContain('aria-label="新词"');
+    expect(reviewRow).not.toContain('data-icon="headphones"');
+    expect(reviewRow).not.toContain('听写未记录');
+    expect(reviewRow).toContain('aria-label="翻译错误1次"');
+    expect(newRow).toContain('aria-label="新词">New</span>');
+    expect(newRow).toContain('data-icon="headphones"');
+  });
+
+  it('shows one-error review spelling advice and completed cloze sentences as translation improvements', () => {
+    const summary = reviewFixture();
+    summary.evidence[0].answer = 'She avoid driving.';
+    summary.evidence[0].expectedAnswer = 'She avoids driving.';
+    summary.words[0].translations[0].attempts[0].answer = 'She avoid driving.';
+    summary.suggestions.translationGroups[0].examples[0].correctedEn = 'She avoids driving.';
+    expect(isStudySummary(summary)).toBe(true);
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain('新学 0 词 · 复习 1 词');
+    expect(markup).toContain('拼错 1 次');
+    expect(markup).toContain(summary.suggestions.spellingSuggestions[0].advice);
+    expect(markup).toContain('She avoid driving.');
+    expect(markup).toContain('She avoids driving.');
+    expect(markup).not.toContain('data-icon="headphones"');
+    expect(markup).not.toContain('aria-label="新词"');
+  });
+
+  it('shows unknown learning rounds for legacy reports and encouragement for a flawless review', () => {
+    const legacy = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary: fixture() }));
+    expect(legacy).toMatch(/<td[^>]*>未记录<\/td>/);
+    const summary = reviewFixture();
+    summary.words[0].spelling.errors = 0;
+    summary.words[0].spelling.attempts = 1;
+    summary.words[0].translationStats.errors = 0;
+    summary.metrics.spellingErrors = 0;
+    summary.metrics.translationErrors = 0;
+    summary.evidence[0].answer = summary.evidence[0].expectedAnswer;
+    summary.evidence[0].grade = 'perfect';
+    summary.evidence[0].feedback = '全部正确。';
+    const attempt = summary.words[0].translations[0].attempts[0];
+    attempt.answer = summary.evidence[0].answer;
+    attempt.grade = 'perfect';
+    attempt.feedback = '全部正确。';
+    summary.suggestions.spellingSuggestions = [];
+    summary.suggestions.translationGroups = [];
+    summary.assessment.score = 100;
+    summary.assessment.evaluation = '复习全部答对，记忆保持得很好，继续保持！';
+    expect(isStudySummary(summary)).toBe(true);
+    const markup = renderToStaticMarkup(createElement(LearningAgentSummaryContent, { summary }));
+    expect(markup).toContain(summary.assessment.evaluation);
+    expect(markup).toContain('这次没有需要特别提醒的拼写或翻译问题，继续保持。');
+    expect(markup).toContain('aria-label="翻译全部正确"');
+    expect(markup).toContain('aria-label="拼写全部正确"');
+  });
+
   it('shows at most five translation improvements in the saved priority order, including legacy responses', () => {
     const summary = fixture();
     const group = summary.suggestions.translationGroups[0];

@@ -1,11 +1,12 @@
 import { Fragment, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faCircleCheck, faCircleExclamation } from '@fortawesome/free-solid-svg-icons';
-import type { ClozeAnswers, ClozeGrade, LearningReviewContent } from '../../services/learningPreparation';
+import type { ClozeAnswers, ClozeGrade, LearningAiContent, LearningReviewContent } from '../../services/learningPreparation';
 import styles from './ReviewCloze.module.css';
 
-export function ReviewCloze({ exercises, answers, grades, submitted, busy, isLastWord, onChange, onSubmit, onNext, onBlur }: {
+export function ReviewCloze({ exercises, collocations, answers, grades, submitted, busy, isLastWord, onChange, onSubmit, onNext, onBlur }: {
   exercises: LearningReviewContent['clozeExercises'];
+  collocations: LearningAiContent['collocations'];
   answers: ClozeAnswers;
   grades: ClozeGrade[];
   submitted: boolean;
@@ -33,12 +34,15 @@ export function ReviewCloze({ exercises, answers, grades, submitted, busy, isLas
     }}>
       {exercises.map((exercise, index) => {
         const grade = submitted ? grades.find((item) => item.collocationId === exercise.collocationId) : undefined;
+        const collocation = collocations.find((item) => item.collocationId === exercise.collocationId);
         const missing = validated && exercise.answers.some((_, blank) => !answers[exercise.collocationId]?.[blank]?.trim());
         return (
           <article key={exercise.collocationId} className={styles.exercise} aria-labelledby={`cloze-prompt-${index}`}>
             <div className={styles.exerciseHeading}>
-              <span className={styles.number} aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <p className={styles.prompt} id={`cloze-prompt-${index}`}>{exercise.chinese}</p>
+              <div className={styles.promptRow}>
+                <span className={styles.number} aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <p className={styles.prompt} id={`cloze-prompt-${index}`}>{exercise.chinese}</p>
+              </div>
               {grade && (
                 <span className={styles.result} data-correct={grade.correct}>
                   <FontAwesomeIcon icon={grade.correct ? faCircleCheck : faCircleExclamation} aria-hidden="true" />
@@ -72,14 +76,16 @@ export function ReviewCloze({ exercises, answers, grades, submitted, busy, isLas
             </div>
             {missing && !submitted && <p className={styles.error} id={`cloze-error-${index}`}>请填写本题全部空位。</p>}
             {grade && !grade.correct && (
-              <div className={styles.annotation} role="status">
-                <span className={styles.annotationLabel}>批注</span>
-                <p className={styles.feedback}>{grade.feedback}</p>
-                <div className={styles.reference}>
-                  <span className={styles.referenceLabel}>正确填法</span>
-                  <span className={styles.referenceAnswer} lang="en">{exercise.answers.join(' · ')}</span>
-                </div>
-              </div>
+              <p className={styles.reference} role="status">
+                <span className={styles.referenceLabel}>正确答案：</span>
+                <span className={styles.referenceAnswer} lang="en">{exercise.answers.join(' ')}</span>
+              </p>
+            )}
+            {grade && collocation && (
+              <p className={styles.usage}>
+                <span><span>固定搭配：</span><span className={styles.usagePhrase} lang="en">{collocation.phrase}</span></span>
+                <span>{collocation.chinese}</span>
+              </p>
             )}
           </article>
         );

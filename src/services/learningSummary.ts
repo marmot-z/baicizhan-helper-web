@@ -38,6 +38,8 @@ export interface SummaryWord {
   meanings: string[];
   collocations: { collocationId: string; phrase: string; chinese: string }[];
   recorded: boolean;
+  /** Completed learning rounds at the end of this batch; absent in older reports. */
+  learningCount?: number | null;
   spelling: {
     attempts: number | null;
     errors: number | null;
@@ -138,7 +140,9 @@ function isTranslationAttempt(value: unknown): value is SummaryTranslationAttemp
 
 function isSummaryWord(value: unknown): value is SummaryWord {
   if (!isRecord(value) || !count(value.topicId) || value.topicId === 0 || !identifier(value.word) || !strings(value.meanings) ||
-    typeof value.recorded !== 'boolean' || !isRecord(value.spelling) || !isRecord(value.listening) ||
+    typeof value.recorded !== 'boolean' || (value.learningCount !== undefined && value.learningCount !== null &&
+      (!count(value.learningCount) || value.learningCount === 0)) ||
+    !isRecord(value.spelling) || !isRecord(value.listening) ||
     !isRecord(value.translationStats) || !Array.isArray(value.translations) || !Array.isArray(value.collocations)) {
     return false;
   }
@@ -207,10 +211,14 @@ export function isStudySummary(value: unknown): value is StudySummary {
   const sources = new Map(evidence.map((item) => [item.id, item]));
   const spellingTopics = suggestions.spellingSuggestions.map((item) => item.topicId);
   const groups = suggestions.translationGroups;
+  const reviewTopics = new Set(value.reviewTopicIds);
+  const selectedTopics = new Set([...value.newTopicIds, ...value.reviewTopicIds]);
 
-  if (topics.size !== words.length || sources.size !== evidence.length || evidence.some((item) => !topics.has(item.topicId)) ||
+  if (selectedTopics.size !== value.totalWords || value.newTopicIds.length + value.reviewTopicIds.length !== value.totalWords ||
+    words.some((word) => !selectedTopics.has(word.topicId)) || topics.size !== words.length ||
+    sources.size !== evidence.length || evidence.some((item) => !topics.has(item.topicId)) ||
     new Set(spellingTopics).size !== spellingTopics.length ||
-    spellingTopics.some((topicId) => (topics.get(topicId)?.spelling.errors ?? 0) < 2) ||
+    spellingTopics.some((topicId) => (topics.get(topicId)?.spelling.errors ?? 0) < (reviewTopics.has(topicId) ? 1 : 2)) ||
     new Set(groups.map((group) => group.errorType)).size !== groups.length) {
     return false;
   }

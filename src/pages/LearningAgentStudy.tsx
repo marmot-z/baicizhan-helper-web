@@ -1,10 +1,8 @@
-import toast from 'react-hot-toast';
 import { ReviewCloze } from '../components/study/ReviewCloze';
 import { translationExercises } from '../services/learningPreparation';
 import { LessonAudioPlayer } from '../services/lessonAudioPlayer';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowLeft,
   faArrowRight,
   faChevronDown,
   faChevronUp,
@@ -29,6 +27,7 @@ import { useAuthStore } from '../stores/authStore';
 import { resolvePreferredAudio, useSettingsStore } from '../stores/settingsStore';
 import styles from './LearningAgentStudy.module.css';
 import { TranslationFeedback } from '../components/study/TranslationFeedback';
+import { TranslationHint } from '../components/study/TranslationHint';
 
 const translationGradePresentation = {
   perfect: { tone: 'correct', icon: faCircleCheck },
@@ -222,7 +221,6 @@ function StudyPage() {
     void controller.current?.flush().catch(() => undefined);
   };
   const disabled = Boolean(view?.busy || session?.grading || view?.conflict || view?.retryRequired);
-  const collocation = word?.aiContent.collocations[session?.collocationIndex ?? 0];
   const feedback = session?.stage === 'feedback' && !view?.dirty;
   const showingSpellingHint = view?.spellingFeedback?.hinted ?? session?.spellingHint;
   const spellingReady =
@@ -362,7 +360,6 @@ function StudyPage() {
               )}
             </section>
           ) : session.status === 'completed' ? (
-            session.reviewTopicIds?.length === session.topicIds.length ? <ReviewCompleted sessionId={session.id} /> :
             <Navigate to={`/page/learning-agent/summaries/${session.id}`} replace />
           ) : (
             word && (
@@ -469,45 +466,34 @@ function StudyPage() {
                     </button>
                   </div>
                 )}
-                {!isReview && session.stage === 'collocations' && collocation && (
+                {!isReview && session.stage === 'collocations' && (
                   <div className={styles.collocationLesson}>
-                    <div className={styles.collocationReader}>
-                      {session.collocationIndex > 0 && (
-                        <button
-                          type="button"
-                          className={`${styles.collocationArrow} ${styles.collocationPrevious}`}
-                          aria-label="上一个搭配"
-                          disabled={disabled}
-                          onClick={() => act({ type: 'previous' })}
-                        >
-                          <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
-                        </button>
-                      )}
-                      <h2 className={styles.collocationPhrase} lang="en">
-                        {collocation.phrase}
+                    <div className={styles.collocationHeading}>
+                      <h2 className={styles.collocationWord} lang="en">
+                        {word.details.word}
                       </h2>
-                      <p className={styles.collocationExplanation}>{collocation.chinese}</p>
-                      <article className={styles.collocationExample} aria-label="例句">
-                        <p lang="en">{collocation.exampleEn}</p>
-                        <p className={styles.muted}>{collocation.exampleCn}</p>
-                      </article>
-                      {session.collocationIndex + 1 < word.aiContent.collocations.length && (
-                        <button
-                          type="button"
-                          className={`${styles.collocationArrow} ${styles.collocationNext}`}
-                          aria-label="下一个搭配"
-                          disabled={disabled}
-                          onClick={() => act({ type: 'next' })}
-                        >
-                          <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
-                        </button>
-                      )}
+                      <span className={styles.muted}>共 {word.aiContent.collocations.length} 个搭配</span>
                     </div>
-                    {session.collocationIndex + 1 === word.aiContent.collocations.length && (
+                    <ol className={styles.collocationList} aria-label={`${word.details.word} 的常见搭配`} role="list">
+                      {word.aiContent.collocations.map((collocation, index) => (
+                        <li key={collocation.collocationId} className={styles.collocationItem}>
+                          <span className={styles.collocationNumber} aria-hidden="true">{index + 1}</span>
+                          <div className={styles.collocationBody}>
+                            <h3 className={styles.collocationPhrase} lang="en">{collocation.phrase}</h3>
+                            <p className={styles.collocationExplanation}>{collocation.chinese}</p>
+                            <article className={styles.collocationExample} aria-label={`搭配 ${index + 1} 的例句`}>
+                              <p lang="en">{collocation.exampleEn}</p>
+                              <p className={styles.muted}>{collocation.exampleCn}</p>
+                            </article>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                    <div className={styles.collocationActions}>
                       <button type="button" className={styles.primary} disabled={disabled} onClick={() => act({ type: 'next' })}>
                         开始拼写
                       </button>
-                    )}
+                    </div>
                   </div>
                 )}
                 {session.stage === 'spelling' && (
@@ -650,6 +636,7 @@ function StudyPage() {
                   <ReviewCloze
                     key={`${session.id}:${word.topicId}`}
                     exercises={word.reviewContent.clozeExercises}
+                    collocations={word.aiContent.collocations}
                     answers={view.clozeAnswers}
                     grades={session.clozeGrades ?? []}
                     submitted={session.stage === 'cloze_feedback'}
@@ -703,6 +690,8 @@ function StudyPage() {
                               className={styles.translationHintButton}
                               title="提示"
                               aria-label={`第 ${index + 1} 题提示`}
+                              aria-expanded={hintShown}
+                              aria-controls={hintShown ? `translation-hint-${index}` : undefined}
                               disabled={disabled}
                               onClick={() => act({ type: 'hint', collocationId: exercise.collocationId })}
                             >
@@ -710,9 +699,11 @@ function StudyPage() {
                             </button>
                           </div>
                           {hintShown && (
-                            <p id={`translation-hint-${index}`} className={styles.translationHint}>
-                              {exercise.hint}
-                            </p>
+                            <TranslationHint
+                              id={`translation-hint-${index}`}
+                              collocationId={exercise.collocationId}
+                              collocations={word.aiContent.collocations}
+                            />
                           )}
                           <div className={styles.translationAnswerRow} data-graded={grade ? true : undefined}>
                             <div
@@ -868,13 +859,4 @@ function StudyPage() {
       )}
     </main>
   );
-}
-
-function ReviewCompleted({ sessionId }: { sessionId: string }) {
-  const navigate = useNavigate();
-  useEffect(() => {
-    toast.success('本次复习已完成', { id: `review-completed:${sessionId}` });
-    navigate('/page/learning-agent', { replace: true });
-  }, [navigate, sessionId]);
-  return <p role="status">本次复习已完成，正在返回首页…</p>;
 }

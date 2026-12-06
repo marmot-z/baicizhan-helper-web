@@ -272,7 +272,7 @@
 
 .wordTable {
   width: 100%;
-  min-width: 640px;
+  min-width: 720px;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: 0.9375rem;
@@ -291,6 +291,10 @@
   width: 248px;
 }
 
+.roundColumn {
+  width: 96px;
+}
+
 .wordTable th,
 .wordTable td {
   border: 1px solid var(--border);
@@ -307,6 +311,28 @@
 
 .wordCell strong {
   font-size: 1rem;
+}
+
+.wordHeading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.newBadge {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.learningRounds {
+  font-variant-numeric: tabular-nums;
 }
 
 .meanings {
@@ -335,6 +361,7 @@
 .wordCounts {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 0;
   color: var(--muted);

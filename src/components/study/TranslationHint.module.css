@@ -1,0 +1,11 @@
+.hint {
+  max-width: 560px;
+  margin: 6px auto 12px;
+  color: var(--muted);
+  opacity: 0.75;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.7;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

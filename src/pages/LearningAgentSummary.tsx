@@ -38,11 +38,14 @@ function SummaryErrorCount({ kind, errors, attempts, skipped = false }: {
   );
 }
 
-function WordRow({ word }: { word: SummaryWord }) {
+function WordRow({ word, isNew, isReview }: { word: SummaryWord; isNew: boolean; isReview: boolean }) {
   return (
     <tr>
       <th scope="row" className={styles.wordCell}>
-        <strong lang="en">{word.word}</strong>
+        <span className={styles.wordHeading}>
+          <strong lang="en">{word.word}</strong>
+          {isNew && <span className={styles.newBadge} lang="en" aria-label="新词">New</span>}
+        </span>
         <span className={styles.meanings}>{word.meanings.join('；')}</span>
       </th>
       <td>
@@ -54,11 +57,12 @@ function WordRow({ word }: { word: SummaryWord }) {
       </td>
       <td>
         <p className={styles.wordCounts}>
-          <SummaryErrorCount kind="listening" errors={word.listening.errors} attempts={word.listening.attempts} skipped={word.listening.skipped} />
+          {!isReview && <SummaryErrorCount kind="listening" errors={word.listening.errors} attempts={word.listening.attempts} skipped={word.listening.skipped} />}
           <SummaryErrorCount kind="translation" errors={word.translationStats.errors} attempts={word.translationStats.attempts} />
           <SummaryErrorCount kind="spelling" errors={word.spelling.errors} attempts={word.spelling.attempts} skipped={word.spelling.skipped} />
         </p>
       </td>
+      <td className={styles.learningRounds}>{word.learningCount == null ? '未记录' : `第 ${word.learningCount} 轮`}</td>
     </tr>
   );
 }
@@ -151,7 +155,7 @@ export function LearningAgentSummaryContent({ summary, busy = false, onRetry }: 
     <>
       <section className={styles.reportSection} aria-label="学习评价">
         <div className={styles.assessmentHeading}>
-          <p className={styles.meta}>{formatSummaryTime(summary.completedAt)} · 学习 {summary.totalWords} 词</p>
+          <p className={styles.meta}>{formatSummaryTime(summary.completedAt)} · 新学 {summary.newTopicIds.length} 词 · 复习 {summary.reviewTopicIds.length} 词</p>
           {assessment.score !== null && (
             <p className={styles.score} aria-label={`本次学习评分 ${assessment.score} 分`}>
               <strong>{assessment.score}</strong><span>分</span>
@@ -171,15 +175,20 @@ export function LearningAgentSummaryContent({ summary, busy = false, onRetry }: 
               <col className={styles.wordColumn} />
               <col className={styles.collocationColumn} />
               <col className={styles.countColumn} />
+              <col className={styles.roundColumn} />
             </colgroup>
             <thead>
               <tr>
                 <th scope="col">单词与释义</th>
                 <th scope="col">固定搭配与用法</th>
                 <th scope="col">作答情况</th>
+                <th scope="col">学习轮数</th>
               </tr>
             </thead>
-            <tbody>{summary.words.map((word) => <WordRow key={word.topicId} word={word} />)}</tbody>
+            <tbody>{summary.words.map((word) => (
+              <WordRow key={word.topicId} word={word} isNew={summary.newTopicIds.includes(word.topicId)}
+                isReview={summary.reviewTopicIds.includes(word.topicId)} />
+            ))}</tbody>
           </table>
         </div>
       </section>
