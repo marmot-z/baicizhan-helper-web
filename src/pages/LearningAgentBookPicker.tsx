@@ -15,11 +15,13 @@ interface LearningAgentBookPickerProps {
 
 export default function LearningAgentBookPicker({ currentBookId, onClose, onSelected }: LearningAgentBookPickerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const confirmTitle = useRef<HTMLHeadingElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const [catalog, setCatalog] = useState<AllBooksResponse | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
   const [candidate, setCandidate] = useState<UserBookBasicInfo | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -94,7 +96,32 @@ export default function LearningAgentBookPicker({ currentBookId, onClose, onSele
       }}
     >
       <div hidden={confirming} className={styles.pickerCatalog}>
-        <h2 className={styles.pickerTitle} id="agent-book-picker-title">选择词书</h2>
+        <header>
+          <h2 className={styles.pickerTitle} id="agent-book-picker-title">选择词书</h2>
+          <div className={styles.pickerSearch}>
+            <input
+              ref={searchInput}
+              className={styles.pickerSearchInput}
+              type="search"
+              aria-label="搜索词书名称"
+              placeholder="搜索词书名称"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            {searchQuery && (
+              <button
+                className={styles.secondaryAction}
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  searchInput.current?.focus();
+                }}
+              >
+                清空
+              </button>
+            )}
+          </div>
+        </header>
         <div className={styles.pickerBody}>
           {catalogError ? (
             <div className={styles.feedback}>
@@ -109,6 +136,7 @@ export default function LearningAgentBookPicker({ currentBookId, onClose, onSele
               currentBookId={currentBookId}
               currentBookLabel="当前词书"
               selectedBookId={candidate?.id ?? null}
+              searchQuery={searchQuery}
               onBookClick={setCandidate}
             />
           )}

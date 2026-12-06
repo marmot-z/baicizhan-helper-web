@@ -96,6 +96,7 @@ interface WordBookCatalogProps {
   currentBookId?: number;
   currentBookLabel?: string;
   selectedBookId?: number | null;
+  searchQuery?: string;
   onBookClick: (book: UserBookBasicInfo) => void;
 }
 
@@ -105,6 +106,7 @@ export default function WordBookCatalog({
   currentBookId,
   currentBookLabel = '当前计划',
   selectedBookId,
+  searchQuery = '',
   onBookClick,
 }: WordBookCatalogProps) {
   const [activeCategory, setActiveTab] = useState('');
@@ -115,11 +117,20 @@ export default function WordBookCatalog({
   );
 
   const activeTab = tabs.some((tab) => tab.key === activeCategory) ? activeCategory : tabs[0]?.key;
-  const visibleSections = activeTab ? sectionsByTab[activeTab] ?? [] : [];
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const matchingBooks = useMemo(
+    () => normalizedQuery
+      ? data.books.filter((book) => book.name.toLowerCase().includes(normalizedQuery))
+      : [],
+    [data.books, normalizedQuery],
+  );
+  const visibleSections = normalizedQuery
+    ? matchingBooks.length ? [{ key: 'search', title: '', books: matchingBooks }] : []
+    : activeTab ? sectionsByTab[activeTab] ?? [] : [];
 
   return (
     <>
-      {showAllTabs ? (
+      {!normalizedQuery && (showAllTabs ? (
         <div className={styles.tabsBlock}>
           <div className={`${styles.tabs} ${styles.tabsExpanded}`} role="tablist" aria-label="词书分类">
             {tabs.map((tab) => (
@@ -175,17 +186,23 @@ export default function WordBookCatalog({
             </div>
           ) : null}
         </div>
-      )}
+      ))}
+
+      {normalizedQuery && !loading ? (
+        <p className={styles.sectionLabel} role="status">搜索结果（{matchingBooks.length}）</p>
+      ) : null}
 
       {loading ? (
         <section className={styles.placeholderCard}>词书加载中...</section>
       ) : visibleSections.length === 0 ? (
-        <section className={styles.placeholderCard}>当前分类暂无词书。</section>
+        <section className={styles.placeholderCard}>
+          {normalizedQuery ? '未找到匹配的词书' : '当前分类暂无词书。'}
+        </section>
       ) : (
         <div className={styles.sectionList}>
           {visibleSections.map((section) => (
             <section key={section.key} className={styles.section}>
-              <p className={styles.sectionLabel}>{section.title}</p>
+              {!normalizedQuery && <p className={styles.sectionLabel}>{section.title}</p>}
               <div className={styles.bookGrid}>
                 {section.books.map((book) => {
                   const isCurrent = currentBookId === book.id;

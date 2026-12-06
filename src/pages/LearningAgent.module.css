@@ -318,6 +318,7 @@
 .editButton:focus-visible,
 .emptyCover:focus-visible,
 .planInput:focus-visible,
+.pickerSearchInput:focus-visible,
 .planActions button:focus-visible,
 .primaryAction:focus-visible,
 .secondaryAction:focus-visible {
@@ -381,6 +382,34 @@
   padding: 0 20px 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.pickerSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+}
+
+.pickerSearchInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.pickerSearchInput::placeholder {
+  color: var(--muted);
+}
+
+.pickerSearch .secondaryAction {
+  flex-shrink: 0;
 }
 
 .pickerConfirmation {
