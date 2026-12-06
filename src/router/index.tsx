@@ -1,3 +1,6 @@
+import LearningAgentStudy from '../pages/LearningAgentStudy';
+import LearningAgentSummary from '../pages/LearningAgentSummary';
+import LearningAgentSummaryHistory from '../pages/LearningAgentSummaryHistory';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { ROUTES } from '../constants';
 import {
@@ -22,12 +25,17 @@ import {
   CurrentBookWordList,
   Feedback,
   Settings,
+  LearningAgent,
 } from '../pages';
 import { ProtectedRoute, PublicRoute } from '../components/RouteGuards';
 import MainLayout from '../layouts/MainLayout';
+import LearningAgentRoute from '../components/LearningAgentRoute';
 
 // 路由配置
 export const router = createBrowserRouter([
+  { path: '/page/learning-agent/study', element: <ProtectedRoute><LearningAgentRoute><LearningAgentStudy /></LearningAgentRoute></ProtectedRoute> },
+  { path: '/page/learning-agent/summaries', element: <ProtectedRoute><LearningAgentSummaryHistory /></ProtectedRoute> },
+  { path: '/page/learning-agent/summaries/:sessionId', element: <ProtectedRoute><LearningAgentSummary /></ProtectedRoute> },
   {
     path: ROUTES.HOME,
     element: <Home />,
@@ -106,6 +114,10 @@ export const router = createBrowserRouter([
       {
         path: ROUTES.SETTINGS,
         element: <Settings />,
+      },
+      {
+        path: ROUTES.LEARNING_AGENT,
+        element: <LearningAgentRoute><LearningAgent /></LearningAgentRoute>,
       },
     ],
   },

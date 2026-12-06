@@ -5,10 +5,12 @@ import { useStudyStore } from '../stores/studyStore';
 import { bookService } from '../services/bookService';
 import type { UserBookItem } from '../types';
 import { ROUTES } from '../constants';
+import { useLearningAccess } from '../hooks/useLearningAccess';
 import './Dashboard.css';
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const { access } = useLearningAccess();
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [userBooks, setUserBooks] = useState<UserBookItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -166,6 +168,17 @@ export default function Dashboard() {
             </div>
           </div>
         </section>
+
+        {access?.allowed && (
+          <Link to={ROUTES.LEARNING_AGENT} className="ai-learning-entry">
+            <span className="ai-learning-badge" aria-hidden="true">AI</span>
+            <span className="ai-learning-description">
+              <strong>AI 学习</strong>
+              <span>按词书计划学习与复习，获得 AI 讲解和反馈。</span>
+            </span>
+            <span className="ai-learning-action" aria-hidden="true">开始学习 →</span>
+          </Link>
+        )}
 
         <section className="word-books">
           <h2>单词本</h2>

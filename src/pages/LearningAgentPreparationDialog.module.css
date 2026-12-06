@@ -1,0 +1,90 @@
+.dialog[open] {
+  box-sizing: border-box;
+  width: min(380px, calc(100% - 32px));
+  padding: 28px 24px 20px;
+  overflow-y: auto;
+  text-align: center;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.overview {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.bookName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wordCount {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 24px;
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.message {
+  margin: 24px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.error {
+  color: var(--error);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+  font-size: 0.875rem;
+}
+
+.cancel {
+  min-height: 38px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cancel:hover {
+  background: var(--plan-panel);
+  color: var(--text);
+}
+
+.cancel:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 2px;
+}
