@@ -1,0 +1,51 @@
+.page {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 36px 20px;
+}
+
+.card {
+  padding: 28px;
+  border: 1px solid #e1e8f1;
+  border-radius: 14px;
+  background: #fff;
+  color: #172439;
+  line-height: 1.7;
+}
+
+.card h1 {
+  margin-top: 0;
+  font-size: 1.75rem;
+}
+
+.card button,
+.actions a {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid #afc0d6;
+  border-radius: 8px;
+  background: transparent;
+  color: #1d4ed8;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+:global(.dark) .card {
+  border-color: #2c3b51;
+  background: #111827;
+  color: #f1f5f9;
+}
+
+:global(.dark) .card button,
+:global(.dark) .actions a {
+  border-color: #60738f;
+  color: #93c5fd;
+}

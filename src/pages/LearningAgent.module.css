@@ -37,11 +37,48 @@
   --card-shadow: none;
 }
 
-.pageTitle {
+.pageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
   margin: 0 0 20px;
+}
+
+.pageTitle {
+  margin: 0;
   font-size: clamp(1.5rem, 3vw, 1.875rem);
   font-weight: 700;
   line-height: 1.25;
+  white-space: nowrap;
+}
+
+.historyLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.historyLink svg {
+  width: 14px;
+  height: 14px;
+}
+
+.historyLink:hover {
+  color: var(--control-accent);
+}
+
+.historyLink:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 4px;
 }
 
 .overview {
@@ -297,6 +334,12 @@
   margin-top: 10px;
 }
 
+.planHint {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .planActions button {
   min-height: 36px;
   padding: 5px 14px;
@@ -517,7 +560,7 @@
     padding: 24px 16px 36px;
   }
 
-  .pageTitle {
+  .pageHeader {
     margin-bottom: 14px;
   }
 

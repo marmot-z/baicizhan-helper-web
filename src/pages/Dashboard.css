@@ -277,6 +277,86 @@
   color: #60a5fa;
 }
 
+.ai-learning-entry {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+  border: 1px solid #dbe7fc;
+  border-radius: 8px;
+  background-color: #fff;
+  color: #1e3a5f;
+  text-decoration: none;
+}
+
+.ai-learning-entry:hover {
+  border-color: #93b4ed;
+  background-color: #f5f9ff;
+}
+
+.ai-learning-entry:focus-visible {
+  outline: 3px solid #93b4ed;
+  outline-offset: 3px;
+}
+
+.ai-learning-badge {
+  display: grid;
+  height: 48px;
+  place-items: center;
+  border-radius: 12px;
+  background-color: #eaf2ff;
+  color: #2563eb;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.ai-learning-description {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.ai-learning-description strong {
+  font-size: 1.125rem;
+}
+
+.ai-learning-description > span {
+  color: #50627a;
+  font-size: 0.875rem;
+}
+
+.ai-learning-action {
+  margin-left: auto;
+  color: #2563eb;
+  white-space: nowrap;
+}
+
+.dark .ai-learning-entry {
+  border-color: #374151;
+  background-color: #111827;
+  color: #e5e7eb;
+}
+
+.dark .ai-learning-entry:hover {
+  border-color: #60738f;
+  background-color: #1a2942;
+}
+
+.dark .ai-learning-badge {
+  background-color: #1a2942;
+  color: #93c5fd;
+}
+
+.dark .ai-learning-description > span {
+  color: #aebdd1;
+}
+
+.dark .ai-learning-action {
+  color: #93c5fd;
+}
+
 /* Word books */
 .word-books {
   margin-top: 2rem;
@@ -413,4 +493,6 @@
 
 @media (max-width: 768px) {
   .theme-bar { gap: 8px; }
+  .ai-learning-entry { grid-template-columns: 48px minmax(0, 1fr); padding: 1.25rem; }
+  .ai-learning-action { grid-column: 2; margin-left: 0; }
 }

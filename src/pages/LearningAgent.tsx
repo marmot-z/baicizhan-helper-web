@@ -1,7 +1,7 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { faPencil } from '@fortawesome/free-solid-svg-icons';
+import { faClockRotateLeft, faPencil } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { accountSession } from '../services/accountSession';
 import { learningAgentService } from '../services/learningAgentService';
@@ -81,13 +81,15 @@ function LearningAgentPage() {
     event.preventDefault();
     if (savingPlan) return;
     const fields = new FormData(event.currentTarget);
+    const updatedPlan = { dailyNew: Number(fields.get('dailyNew')), dailyReview: Number(fields.get('dailyReview')) };
+    if (Object.values(updatedPlan).some((count) => !Number.isInteger(count) || count < 0 || count > 20)) {
+      setPlanError('每日新学和每日复习数量必须分别为 0–20 的整数');
+      return;
+    }
     setSavingPlan(true);
     setPlanError('');
     try {
-      setProfile(await learningAgentService.savePlan({
-        dailyNew: Number(fields.get('dailyNew')),
-        dailyReview: Number(fields.get('dailyReview')),
-      }));
+      setProfile(await learningAgentService.savePlan(updatedPlan));
       closePlanEditor();
     } catch (error) {
       setPlanError(error instanceof Error ? error.message : '学习计划保存失败，请重试');
@@ -98,9 +100,16 @@ function LearningAgentPage() {
 
   return (
     <section className={styles.page} aria-labelledby="learning-agent-title">
-      <h1 id="learning-agent-title" className={styles.pageTitle}>
-        英语学习 Agent
-      </h1>
+      <header className={styles.pageHeader}>
+        <h1 id="learning-agent-title" className={styles.pageTitle}>
+          英语学习 Agent
+        </h1>
+        <Link className={styles.historyLink} to="/page/learning-agent/summaries">
+          <FontAwesomeIcon icon={faClockRotateLeft} aria-hidden="true" />
+          <span>历史小结</span>
+          <span aria-hidden="true">→</span>
+        </Link>
+      </header>
 
       <div className={styles.overview} data-empty={!profile || undefined}>
         <div className={styles.bookPanel}>
@@ -201,7 +210,8 @@ function LearningAgentPage() {
                           type="number"
                           name={name}
                           min={0}
-                          max={Number.MAX_SAFE_INTEGER}
+                          max={20}
+                          aria-describedby="learning-agent-plan-range"
                           step={1}
                           required
                           defaultValue={plan[name]}
@@ -211,6 +221,7 @@ function LearningAgentPage() {
                       </label>
                     ))}
                   </div>
+                  <p id="learning-agent-plan-range" className={styles.planHint}>新学、复习分别可设为 0–20 词。</p>
                   {planError && <p className={styles.pickerError} role="alert">{planError}</p>}
                   <div className={styles.planActions}>
                     <button type="button" disabled={savingPlan} onClick={closePlanEditor}>取消</button>
@@ -233,14 +244,6 @@ function LearningAgentPage() {
       </div>
 
       <div className={styles.actions}>
-        <button
-          className={styles.secondaryAction}
-          type="button"
-          disabled={!profile}
-          onClick={() => navigate('/page/learning-agent/summaries')}
-        >
-          学习小结
-        </button>
         <button ref={startAction} className={styles.startButton} type="button"
           disabled={!profile || (!profile.studySession && plan.dailyNew === 0 && plan.dailyReview === 0) || isEditing || savingPlan}
           onClick={() => profile?.studySession?.status === 'learning' ? enterStudy() : setPreparationOpen(true)}>

@@ -29,6 +29,11 @@ export interface LearningAgentProfile {
   book: Pick<UserBookBasicInfo, 'id' | 'name' | 'img' | 'total_words_count'> | null;
 }
 
+export interface LearningAgentAccess {
+  allowed: boolean;
+  expiresAt: string | null;
+}
+
 const profilePath = '/agent/profile';
 
 function isPreparationProgress(value: Record<string, unknown>): boolean {
@@ -111,6 +116,16 @@ async function streamAgent<T>(
 }
 
 export const learningAgentService = {
+  async getAccess(signal: AbortSignal): Promise<LearningAgentAccess> {
+    const { data } = await ApiService.get<LearningAgentAccess>('/agent/access', { baseURL: '/', signal });
+    if (!isRecord(data) || typeof data.allowed !== 'boolean' ||
+      (data.expiresAt !== null && (typeof data.expiresAt !== 'string' || !Number.isFinite(Date.parse(data.expiresAt)))) ||
+      (data.allowed && data.expiresAt === null)) {
+      throw new Error('会员权限响应无效，请重试');
+    }
+    return { allowed: data.allowed, expiresAt: data.expiresAt };
+  },
+
   async getStudySummary(sessionId: string, signal: AbortSignal): Promise<StudySummary> {
     const { data } = await ApiService.get<unknown>(`${profilePath}/study-summaries/${encodeURIComponent(sessionId)}`, { baseURL: '/', signal });
     if (!isStudySummary(data) || data.sessionId !== sessionId) throw new Error('学习小结格式异常，请重试');

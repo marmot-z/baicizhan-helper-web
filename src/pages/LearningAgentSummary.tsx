@@ -9,6 +9,7 @@ import type {
   StudySummary, SummaryEvidence, SummaryPart, SummaryStatus, SummaryTranslationGroup, SummaryWord,
 } from '../services/learningSummary';
 import { useAuthStore } from '../stores/authStore';
+import { useLearningAccess } from '../hooks/useLearningAccess';
 import styles from './LearningAgentSummary.module.css';
 import { AnnotatedTranslation } from '../components/study/AnnotatedTranslation';
 import { exportLearningSummaryPdf } from '../utils/learningSummaryPdf';
@@ -237,6 +238,8 @@ export default function LearningAgentSummary() {
 }
 
 function SummaryPage() {
+  const { access, error: accessError, refresh: refreshAccess } = useLearningAccess();
+  const canGenerate = access?.allowed === true;
   const { sessionId = '' } = useParams<{ sessionId: string }>();
   const [summary, setSummary] = useState<StudySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -299,7 +302,7 @@ function SummaryPage() {
 
       const pending = [loaded.assessment.status, loaded.suggestions.status].some((state) => state === 'idle' || state === 'generating');
 
-      if (!request.part && !pending) {
+      if (!canGenerate || (!request.part && !pending)) {
         return;
       }
 
@@ -327,7 +330,7 @@ function SummaryPage() {
     });
 
     return () => abort.abort();
-  }, [sessionId, request]);
+  }, [sessionId, request, canGenerate]);
 
   const reload = () => setRequest((value) => ({ attempt: value.attempt + 1 }));
   const retryPart = (part: SummaryPart) => setRequest((value) => ({ attempt: value.attempt + 1, part }));
@@ -352,10 +355,17 @@ function SummaryPage() {
         {streamError && (
           <div className={styles.notice} role="alert" data-pdf-ignore>
             <p>{streamError} 已生成的内容会保留。</p>
-            <button type="button" onClick={reload}>重新连接</button>
+            {canGenerate && <button type="button" onClick={reload}>重新连接</button>}
           </div>
         )}
-        {summary && <LearningAgentSummaryContent summary={summary} busy={generating} onRetry={retryPart} />}
+        {accessError && <div className={styles.notice} role="alert" data-pdf-ignore>
+          <p>{accessError} 历史小结仍可查看和下载。</p>
+          <button type="button" onClick={() => void refreshAccess()}>重新校验会员</button>
+        </div>}
+        {access && !canGenerate && <p className={styles.notice} data-pdf-ignore>
+          查看和下载历史小结不受影响，补生成或重试 AI 分析需要有效会员。<Link to="/page/vip-center">前往会员中心</Link>
+        </p>}
+        {summary && <LearningAgentSummaryContent summary={summary} busy={generating} onRetry={canGenerate ? retryPart : undefined} />}
         {exportError && <p className={styles.notice} role="alert" data-pdf-ignore>{exportError}</p>}
         <div className={styles.actions} data-pdf-ignore><Link to="/page/learning-agent">返回 Agent 首页</Link></div>
       </article>

@@ -79,6 +79,21 @@ describe('learning agent service', () => {
     expect(learningAgentService).not.toHaveProperty('planRoute');
   });
 
+  it('reads membership access independently of the study profile', async () => {
+    const access = { allowed: false, expiresAt: null };
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: access });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getAccess(signal)).resolves.toEqual(access);
+    expect(get).toHaveBeenCalledWith('/agent/access', { baseURL: '/', signal });
+  });
+
+  it.each([{ allowed: true, expiresAt: null }, { allowed: 'true', expiresAt: null }, { allowed: true, expiresAt: 'invalid' }])(
+    'fails closed for invalid membership response %j', async (data) => {
+      vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data });
+      await expect(learningAgentService.getAccess(new AbortController().signal)).rejects.toThrow('会员权限响应无效');
+    },
+  );
+
   it.each([400, 403, 409, 429, 500, 502, 503, 504])('preserves login for preparation failure %i', async (code) => {
     vi.stubGlobal('fetch', vi.fn(async () => sse(frame('error', { code, message: '请重试' }))));
     await expect(learningAgentService.prepareWords(profile, new AbortController().signal, () => undefined)).rejects.toMatchObject({ code });

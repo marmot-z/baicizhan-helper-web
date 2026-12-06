@@ -29,10 +29,11 @@ import {
 } from '../pages';
 import { ProtectedRoute, PublicRoute } from '../components/RouteGuards';
 import MainLayout from '../layouts/MainLayout';
+import LearningAgentRoute from '../components/LearningAgentRoute';
 
 // 路由配置
 export const router = createBrowserRouter([
-  { path: '/page/learning-agent/study', element: <ProtectedRoute><LearningAgentStudy /></ProtectedRoute> },
+  { path: '/page/learning-agent/study', element: <ProtectedRoute><LearningAgentRoute><LearningAgentStudy /></LearningAgentRoute></ProtectedRoute> },
   { path: '/page/learning-agent/summaries', element: <ProtectedRoute><LearningAgentSummaryHistory /></ProtectedRoute> },
   { path: '/page/learning-agent/summaries/:sessionId', element: <ProtectedRoute><LearningAgentSummary /></ProtectedRoute> },
   {
@@ -116,7 +117,7 @@ export const router = createBrowserRouter([
       },
       {
         path: ROUTES.LEARNING_AGENT,
-        element: <LearningAgent />,
+        element: <LearningAgentRoute><LearningAgent /></LearningAgentRoute>,
       },
     ],
   },
