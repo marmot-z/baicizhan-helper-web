@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { faClockRotateLeft, faPencil } from '@fortawesome/free-solid-svg-icons';
+import { faCircleQuestion, faClockRotateLeft, faPencil } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { accountSession } from '../services/accountSession';
 import { learningAgentService } from '../services/learningAgentService';
@@ -10,6 +10,7 @@ import { useAuthStore } from '../stores/authStore';
 import { limitLearningRouteSummary } from '../utils/learningRouteSummary';
 import LearningAgentBookPicker from './LearningAgentBookPicker';
 import LearningAgentPreparationDialog from './LearningAgentPreparationDialog';
+import LearningAgentIntroductionDialog from './LearningAgentIntroductionDialog';
 import styles from './LearningAgent.module.css';
 
 const planFields = [
@@ -31,6 +32,8 @@ function LearningAgentPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [preparationOpen, setPreparationOpen] = useState(false);
+  const [introductionOpen, setIntroductionOpen] = useState(false);
+  const introductionAction = useRef<HTMLButtonElement>(null);
   const startAction = useRef<HTMLButtonElement>(null);
   const bookAction = useRef<HTMLButtonElement>(null);
   const plan = { dailyNew: profile?.dailyNew ?? 10, dailyReview: profile?.dailyReview ?? 5 };
@@ -101,9 +104,17 @@ function LearningAgentPage() {
   return (
     <section className={styles.page} aria-labelledby="learning-agent-title">
       <header className={styles.pageHeader}>
-        <h1 id="learning-agent-title" className={styles.pageTitle}>
-          英语学习 Agent
-        </h1>
+        <div className={styles.titleGroup}>
+          <h1 id="learning-agent-title" className={styles.pageTitle}>
+            英语学习 Agent
+          </h1>
+          <button ref={introductionAction} type="button" className={styles.introductionLink}
+            aria-haspopup="dialog" aria-expanded={introductionOpen} aria-controls="agent-introduction"
+            onClick={() => setIntroductionOpen(true)}>
+            <FontAwesomeIcon icon={faCircleQuestion} aria-hidden="true" />
+            <span>什么是「英语学习 Agent」？</span>
+          </button>
+        </div>
         <Link className={styles.historyLink} to="/page/learning-agent/summaries">
           <FontAwesomeIcon icon={faClockRotateLeft} aria-hidden="true" />
           <span>历史小结</span>
@@ -251,6 +262,12 @@ function LearningAgentPage() {
         </button>
       </div>
 
+      {introductionOpen && (
+        <LearningAgentIntroductionDialog onClose={() => {
+          setIntroductionOpen(false);
+          window.requestAnimationFrame(() => introductionAction.current?.focus());
+        }} />
+      )}
       {pickerOpen && (
         <LearningAgentBookPicker
           currentBookId={profile?.bookId}

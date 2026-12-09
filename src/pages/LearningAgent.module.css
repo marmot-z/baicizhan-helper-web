@@ -54,6 +54,42 @@
   white-space: nowrap;
 }
 
+.titleGroup {
+  min-width: 0;
+}
+
+.introductionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--control-accent);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.introductionLink:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.introductionLink:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: 3px;
+}
+
+.introductionLink svg {
+  width: 14px;
+  flex-shrink: 0;
+}
+
 .historyLink {
   display: inline-flex;
   align-items: center;

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="2702" viewBox="0 0 400 2702" role="img" aria-labelledby="flow-title flow-description" lang="zh-CN" xml:lang="zh-CN">
+  <title id="flow-title">英语学习助手，一轮怎么学？</title>
+  <desc id="flow-description">先选择词书并设置新学、复习数量，可继续未完成的进度。先逐词复习：听音拼写、搭配填空、查看结果；再逐词学习新词：认识单词、学习常用搭配、听音拼写、中译英、查看 AI 批改、听例句选词。本轮结束后查看包含新学与复习的评价、学习内容和改进建议，可回看历史小结、导出 PDF。也可只复习或只学新词。最后邀请用户就环节、顺序、练习量和总结内容提出建议。</desc>
+  <defs>
+    <style>
+      text { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #f1f5f9; }
+      .muted { fill: #aebdd1; }
+      .accent { fill: #93c5fd; }
+      .bold { font-weight: 650; }
+    </style>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1 L 5 4 L 1 7" fill="none" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="400" height="2702" rx="0" fill="#0f172a"/>
+  <text x="20" y="34" font-size="20" class="accent bold" text-anchor="start">学习流程</text>
+  <text x="20" y="80" font-size="30" class="bold" text-anchor="start">英语学习助手，</text>
+  <text x="20" y="121" font-size="30" class="bold" text-anchor="start">一轮怎么学？</text>
+  <text x="20" y="161" font-size="20" class="muted" text-anchor="start">先复习，再学新词，</text>
+  <text x="20" y="190" font-size="20" class="muted" text-anchor="start">最后看看哪里可以加强。</text>
+  <rect x="16" y="222" width="368" height="226" rx="14" fill="#111827" stroke="#2c3b51"/>
+  <circle cx="49" cy="257" r="18" fill="#1a2942"/>
+  <text x="49" y="264" font-size="20" class="accent bold" text-anchor="middle">1</text>
+  <text x="78" y="265" font-size="23" class="bold" text-anchor="start">开始准备</text>
+  <text x="36" y="301" font-size="20" class="" text-anchor="start">选词书，设置新学与复习数量，</text>
+  <text x="36" y="331" font-size="20" class="" text-anchor="start">开始新一轮或继续学习。</text>
+  <text x="36" y="376" font-size="20" class="muted" text-anchor="start">可只复习或只学新词；</text>
+  <text x="36" y="406" font-size="20" class="muted" text-anchor="start">中途退出后，可接着进度继续。</text>
+  <rect x="16" y="482" width="368" height="546" rx="14" fill="#111827" stroke="#2c3b51"/>
+  <circle cx="49" cy="517" r="18" fill="#1a2942"/>
+  <text x="49" y="524" font-size="20" class="accent bold" text-anchor="middle">2</text>
+  <text x="78" y="525" font-size="23" class="bold" text-anchor="start">先复习已学词</text>
+  <text x="226" y="524" font-size="20" class="muted" text-anchor="start">如有</text>
+  <line x1="200" y1="458" x2="200" y2="474" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="548" width="328" height="72" rx="10" fill="#1b2638"/>
+  <text x="52" y="576" font-size="22" class="bold" text-anchor="start">听音拼写</text>
+  <text x="52" y="604" font-size="20" class="muted" text-anchor="start">可用拼写提示</text>
+  <line x1="200" y1="625" x2="200" y2="633" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="640" width="328" height="72" rx="10" fill="#1b2638"/>
+  <text x="52" y="668" font-size="22" class="bold" text-anchor="start">搭配填空</text>
+  <text x="52" y="696" font-size="20" class="muted" text-anchor="start">每空填写一个词</text>
+  <line x1="200" y1="717" x2="200" y2="725" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="732" width="328" height="72" rx="10" fill="#1b2638"/>
+  <text x="52" y="760" font-size="22" class="bold" text-anchor="start">查看结果</text>
+  <text x="52" y="788" font-size="20" class="muted" text-anchor="start">核对正确填法</text>
+  <line x1="200" y1="809" x2="200" y2="817" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="824" width="328" height="72" rx="10" fill="#1b2638"/>
+  <text x="52" y="852" font-size="22" class="bold" text-anchor="start">下一个复习词</text>
+  <text x="52" y="880" font-size="20" class="muted" text-anchor="start">逐词完成本轮复习</text>
+  <text x="36" y="936" font-size="20" class="muted" text-anchor="start">提示后仍需独立拼对；</text>
+  <text x="36" y="965" font-size="20" class="muted" text-anchor="start">填空看完结果即可继续。</text>
+  <text x="36" y="994" font-size="20" class="muted" text-anchor="start">复习完成后进入新词。</text>
+  <rect x="16" y="1062" width="368" height="740" rx="14" fill="#111827" stroke="#2c3b51"/>
+  <circle cx="49" cy="1097" r="18" fill="#1a2942"/>
+  <text x="49" y="1104" font-size="20" class="accent bold" text-anchor="middle">3</text>
+  <text x="78" y="1105" font-size="23" class="bold" text-anchor="start">再学习新词</text>
+  <text x="203" y="1104" font-size="20" class="muted" text-anchor="start">如有</text>
+  <line x1="200" y1="1038" x2="200" y2="1054" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <text x="36" y="1141" font-size="20" class="muted" text-anchor="start">每个新词依次完成这些步骤，</text>
+  <text x="36" y="1171" font-size="20" class="muted" text-anchor="start">再进入下一个新词。</text>
+  <rect x="36" y="1192" width="328" height="78" rx="10" fill="#1b2638"/>
+  <text x="52" y="1222" font-size="20" class="accent bold" text-anchor="start">01</text>
+  <text x="90" y="1222" font-size="22" class="bold" text-anchor="start">认识单词</text>
+  <text x="52" y="1252" font-size="20" class="muted" text-anchor="start">词义、发音与原书例句</text>
+  <line x1="200" y1="1275" x2="200" y2="1283" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="1290" width="328" height="78" rx="10" fill="#1b2638"/>
+  <text x="52" y="1320" font-size="20" class="accent bold" text-anchor="start">02</text>
+  <text x="90" y="1320" font-size="22" class="bold" text-anchor="start">学常用搭配</text>
+  <text x="52" y="1350" font-size="20" class="muted" text-anchor="start">1～3 个搭配，配双语例句</text>
+  <line x1="200" y1="1373" x2="200" y2="1381" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="1388" width="328" height="78" rx="10" fill="#1b2638"/>
+  <text x="52" y="1418" font-size="20" class="accent bold" text-anchor="start">03</text>
+  <text x="90" y="1418" font-size="22" class="bold" text-anchor="start">听音拼写</text>
+  <text x="52" y="1448" font-size="20" class="muted" text-anchor="start">听发音，独立拼对</text>
+  <line x1="200" y1="1471" x2="200" y2="1479" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="1486" width="328" height="78" rx="10" fill="#1b2638"/>
+  <text x="52" y="1516" font-size="20" class="accent bold" text-anchor="start">04</text>
+  <text x="90" y="1516" font-size="22" class="bold" text-anchor="start">中文译英文</text>
+  <text x="52" y="1546" font-size="20" class="muted" text-anchor="start">练刚学用法，可看句式提示</text>
+  <line x1="200" y1="1569" x2="200" y2="1577" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="1584" width="328" height="78" rx="10" fill="#1b2638"/>
+  <text x="52" y="1614" font-size="20" class="accent bold" text-anchor="start">05</text>
+  <text x="90" y="1614" font-size="22" class="bold" text-anchor="start">看 AI 批改</text>
+  <text x="52" y="1644" font-size="20" class="muted" text-anchor="start">看评语，可修改再提交</text>
+  <line x1="200" y1="1667" x2="200" y2="1675" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="36" y="1682" width="328" height="78" rx="10" fill="#1b2638"/>
+  <text x="52" y="1712" font-size="20" class="accent bold" text-anchor="start">06</text>
+  <text x="90" y="1712" font-size="22" class="bold" text-anchor="start">听例句选词</text>
+  <text x="52" y="1742" font-size="20" class="muted" text-anchor="start">听一句例句，选出空缺词</text>
+  <rect x="16" y="1836" width="368" height="466" rx="14" fill="#111827" stroke="#2c3b51"/>
+  <circle cx="49" cy="1871" r="18" fill="#1a2942"/>
+  <text x="49" y="1878" font-size="20" class="accent bold" text-anchor="middle">4</text>
+  <text x="78" y="1879" font-size="23" class="bold" text-anchor="start">查看本轮总结</text>
+  <line x1="200" y1="1812" x2="200" y2="1828" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <text x="36" y="1915" font-size="20" class="muted" text-anchor="start">新学和复习一起总结，</text>
+  <text x="36" y="1945" font-size="20" class="muted" text-anchor="start">了解本轮表现与练习方向。</text>
+  <rect x="36" y="1968" width="328" height="76" rx="10" fill="#1b2638"/>
+  <text x="52" y="1997" font-size="22" class="bold" text-anchor="start">这次表现如何</text>
+  <text x="52" y="2026" font-size="20" class="muted" text-anchor="start">本轮分数与简短评价</text>
+  <rect x="36" y="2056" width="328" height="76" rx="10" fill="#1b2638"/>
+  <text x="52" y="2085" font-size="22" class="bold" text-anchor="start">这次学了什么</text>
+  <text x="52" y="2114" font-size="20" class="muted" text-anchor="start">单词、搭配与作答情况</text>
+  <rect x="36" y="2144" width="328" height="76" rx="10" fill="#1b2638"/>
+  <text x="52" y="2173" font-size="22" class="bold" text-anchor="start">哪里可以加强</text>
+  <text x="52" y="2202" font-size="20" class="muted" text-anchor="start">拼写、翻译与填空建议</text>
+  <text x="36" y="2258" font-size="20" class="muted" text-anchor="start">可回看历史小结，</text>
+  <text x="36" y="2287" font-size="20" class="muted" text-anchor="start">也可导出 PDF。</text>
+  <rect x="16" y="2336" width="368" height="330" rx="14" fill="#111827" stroke="#2c3b51"/>
+  <circle cx="49" cy="2371" r="18" fill="#1a2942"/>
+  <text x="49" y="2378" font-size="20" class="accent bold" text-anchor="middle">5</text>
+  <text x="78" y="2379" font-size="23" class="bold" text-anchor="start">说说你的建议</text>
+  <line x1="200" y1="2312" x2="200" y2="2328" stroke="#60738f" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <text x="36" y="2417" font-size="20" class="" text-anchor="start">哪个环节最有帮助，</text>
+  <text x="36" y="2447" font-size="20" class="" text-anchor="start">哪个环节想调整？为什么？</text>
+  <line x1="36" y1="2469" x2="364" y2="2469" stroke="#2c3b51" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="36" y="2507" font-size="20" class="" text-anchor="start">这样的顺序和练习量，</text>
+  <text x="36" y="2537" font-size="20" class="" text-anchor="start">你觉得合适吗？</text>
+  <line x1="36" y1="2559" x2="364" y2="2559" stroke="#2c3b51" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="36" y="2597" font-size="20" class="" text-anchor="start">看完总结，</text>
+  <text x="36" y="2627" font-size="20" class="" text-anchor="start">你还希望知道什么？</text>
+</svg>
