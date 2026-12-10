@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import desktopFlow from '../assets/learning-agent/learning-flow-desktop.svg';
+import desktopDarkFlow from '../assets/learning-agent/learning-flow-desktop-dark.svg';
+import mobileFlow from '../assets/learning-agent/learning-flow-mobile.svg';
+import mobileDarkFlow from '../assets/learning-agent/learning-flow-mobile-dark.svg';
 import { useSettingsStore } from '../stores/settingsStore';
 import styles from './LearningAgentIntroductionDialog.module.css';
 
+const flowImages = {
+  light: { desktop: desktopFlow, mobile: mobileFlow },
+  dark: { desktop: desktopDarkFlow, mobile: mobileDarkFlow },
+};
+
 function FlowDiagram({ theme, onExpand }: { theme: 'light' | 'dark'; onExpand?: () => void }) {
   const [failed, setFailed] = useState(false);
-  const suffix = theme === 'dark' ? '-dark' : '';
-  const desktop = `/images/learning-agent/learning-flow-desktop${suffix}.svg`;
-  const mobile = `/images/learning-agent/learning-flow-mobile${suffix}.svg`;
+  const { desktop, mobile } = flowImages[theme];
 
   if (failed) {
     return (
