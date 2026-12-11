@@ -32,6 +32,7 @@ export interface LearningStudySession {
   status: 'preparing' | 'learning' | 'completed';
   topicIds: number[];
   reviewTopicIds?: number[];
+  wordActiveTimeMs?: Record<string, number>;
   clozeAnswers?: ClozeAnswers;
   clozeGrades?: ClozeGrade[];
   words: PreparedLearningWord[];
@@ -58,8 +59,10 @@ export interface StudyCommandContext {
   bookRevision: number;
   expectedRevision: number;
   actionId: string;
+  activeTimeMs?: number;
 }
 export type StudyActionPayload =
+  | { type: 'save_time' }
   | { type: 'save_draft'; spelling: string; translations: Record<string, string>; clozeAnswers?: ClozeAnswers }
   | { type: 'hint'; collocationId?: string }
   | { type: 'next' }
@@ -139,6 +142,9 @@ export function isStudySession(value: unknown): value is LearningStudySession {
   const topicIds = value.topicIds;
   const reviewIds = value.reviewTopicIds ?? [];
   if (!isTopicIds(reviewIds) || reviewIds.some((id, index) => id !== topicIds[index]) ||
+    (value.wordActiveTimeMs !== undefined && (!isRecord(value.wordActiveTimeMs) ||
+      Object.entries(value.wordActiveTimeMs).some(([topicId, duration]) => !topicIds.includes(Number(topicId)) ||
+        !Number.isSafeInteger(duration) || Number(duration) < 0))) ||
     (value.clozeAnswers !== undefined && !isClozeAnswers(value.clozeAnswers)) ||
     (value.clozeGrades !== undefined && (!Array.isArray(value.clozeGrades) || !value.clozeGrades.every((item) =>
       isRecord(item) && typeof item.collocationId === 'string' && typeof item.correct === 'boolean' && typeof item.feedback === 'string')))) return false;

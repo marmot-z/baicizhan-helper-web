@@ -7,7 +7,7 @@ const view = vi.hoisted(() => ({ state: { access: null, checking: true, error: '
 vi.mock('../hooks/useLearningAccess', () => ({ useLearningAccess: () => view.state }));
 vi.mock('../stores/authStore', () => ({ useAuthStore: () => ({ checkAndGetUserInfo: vi.fn() }) }));
 vi.mock('../stores/studyStore', () => ({ useStudyStore: () => ({
-  currentBook: null, studyPlan: null, fetchStudyData: vi.fn(), homeState: { reviewingPoolCount: 0 },
+  currentBook: null, studyPlan: null, fetchStudyData: vi.fn(), homeState: { reviewingPoolCount: 0, todayReviewedWords: [] },
 }) }));
 vi.mock('../services/bookService', () => ({ bookService: { getBooks: vi.fn() } }));
 import Dashboard from './Dashboard';

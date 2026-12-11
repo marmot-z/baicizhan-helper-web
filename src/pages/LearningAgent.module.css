@@ -283,15 +283,65 @@
   min-height: 76px;
 }
 
-.planHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.planSection {
+  container-type: inline-size;
 }
 
-.planHeader h3 {
-  margin: 0;
+.planRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 12px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.planTitle {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.planSummary {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.planSummary strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.planEditIcon {
+  width: 12px;
+  opacity: 0.7;
+}
+
+.planRowButton {
+  cursor: pointer;
+}
+
+.planRowButton:hover {
+  background: var(--plan-panel);
+}
+
+.planRowButton:hover .planEditIcon {
+  color: var(--control-accent);
+  opacity: 1;
 }
 
 .editButton {
@@ -320,81 +370,115 @@
   right: 8px;
 }
 
-.plan {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 10px 0 0;
+.planEditor {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.planEditor .planSummary {
+  gap: 6px;
+}
+
+.planField,
+.planEntry {
+  display: flex;
+  align-items: center;
+}
+
+.planField {
+  gap: 6px;
 }
 
 .planEntry {
-  min-width: 0;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--plan-panel);
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.plan dd {
-  margin: 2px 0 0;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.plan dd strong {
-  color: var(--text);
-  font-size: 1.25rem;
-  font-weight: 700;
+  gap: 4px;
 }
 
 .planInput {
   display: block;
-  width: 100%;
-  min-height: 38px;
-  margin-top: 5px;
-  padding: 5px 8px;
+  width: 36px;
+  min-width: 0;
+  height: 28px;
+  padding: 2px;
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 1rem;
   font-variant-numeric: tabular-nums;
+  text-align: center;
+  appearance: textfield;
+}
+
+.planInput::-webkit-inner-spin-button,
+.planInput::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
 .planActions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 2px;
 }
 
-.planHint {
-  margin: 8px 0;
+.planIconButton {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.planActions button {
-  min-height: 36px;
-  padding: 5px 14px;
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
   font: inherit;
   font-size: 0.875rem;
   cursor: pointer;
 }
 
 .planActions .savePlan {
-  border-color: #2563eb;
-  background: #2563eb;
-  color: #fff;
+  color: var(--control-accent);
+}
+
+.planIconButton:hover {
+  background: var(--plan-panel);
+}
+
+.details .planError {
+  margin-top: 6px;
+  color: var(--error);
+  font-size: 0.875rem;
+}
+
+@container (max-width: 300px) {
+  .planEditor {
+    gap: 4px;
+  }
+
+  .planEditor .planSummary {
+    gap: 4px;
+    font-size: 0.75rem;
+  }
+
+  .planField {
+    gap: 4px;
+  }
+
+  .planInput {
+    width: 28px;
+    font-size: 0.875rem;
+  }
+
+  .planActions {
+    gap: 0;
+  }
+
+  .planIconButton {
+    width: 24px;
+  }
 }
 
 .editButton:focus-visible,
+.planRow:focus-visible,
 .emptyCover:focus-visible,
 .planInput:focus-visible,
 .pickerSearchInput:focus-visible,
@@ -587,6 +671,7 @@
 }
 
 .editButton:disabled,
+.planRow:disabled,
 .planActions button:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .startButton:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }

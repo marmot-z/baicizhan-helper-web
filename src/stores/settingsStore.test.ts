@@ -39,6 +39,44 @@ describe('settingsStore media visibility', () => {
       .toMatchObject({ showMedia: false });
   });
 
+  it('defaults Agent automatic sync off and restores an explicit local opt-in', async () => {
+    const { SETTINGS_STORAGE_KEY, useSettingsStore } = await import('./settingsStore');
+    expect(useSettingsStore.getState().agentAutoSyncToBaicizhan).toBe(false);
+    useSettingsStore.getState().setAgentAutoSyncToBaicizhan(true);
+    expect(JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}').state.agentAutoSyncToBaicizhan).toBe(true);
+    vi.resetModules();
+    const restored = await import('./settingsStore');
+    expect(restored.useSettingsStore.getState().agentAutoSyncToBaicizhan).toBe(true);
+    restored.useSettingsStore.getState().setAgentAutoSyncToBaicizhan(false);
+    expect(JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}').state.agentAutoSyncToBaicizhan).toBe(false);
+  });
+
+  it.each([undefined, null, 'true', 1])('keeps automatic sync off for missing or invalid persisted value %j', async (value) => {
+    localStorage.setItem('settings-storage', JSON.stringify({ state: { theme: 'dark', agentAutoSyncToBaicizhan: value }, version: 0 }));
+    const { useSettingsStore } = await import('./settingsStore');
+    expect(useSettingsStore.getState().agentAutoSyncToBaicizhan).toBe(false);
+  });
+
+  it('reacts to another tab disabling the setting or clearing local settings', async () => {
+    const browser = Object.assign(new EventTarget(), { localStorage });
+    vi.stubGlobal('window', browser);
+    const { SETTINGS_STORAGE_KEY, useSettingsStore, installSettingsStorageSync } = await import('./settingsStore');
+    const stop = installSettingsStorageSync();
+    try {
+      useSettingsStore.getState().setAgentAutoSyncToBaicizhan(true);
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ state: { agentAutoSyncToBaicizhan: false }, version: 0 }));
+      browser.dispatchEvent(Object.assign(new Event('storage'), { key: SETTINGS_STORAGE_KEY, storageArea: localStorage }));
+      expect(useSettingsStore.getState().agentAutoSyncToBaicizhan).toBe(false);
+      useSettingsStore.getState().setAgentAutoSyncToBaicizhan(true);
+      localStorage.removeItem(SETTINGS_STORAGE_KEY);
+      browser.dispatchEvent(Object.assign(new Event('storage'), { key: null, storageArea: localStorage }));
+      expect(useSettingsStore.getState().agentAutoSyncToBaicizhan).toBe(false);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps media on for settings saved before the field existed', async () => {
     localStorage.setItem('settings-storage', JSON.stringify({
       state: { theme: 'dark' },

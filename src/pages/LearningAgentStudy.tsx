@@ -178,12 +178,28 @@ function StudyPage() {
         }
         const client = new LearningStudyController({ ...envelope, session: envelope.session }, setView, sessionStorage);
         controller.current = client;
+        client.setVisible(document.visibilityState === 'visible');
         setView(client.snapshot());
       })
       .catch((error: unknown) => {
         if (!abort.signal.aborted) setLoadError(error instanceof Error ? error.message : '学习进度加载失败');
       });
+    const visibility = () => controller.current?.setVisible(document.visibilityState === 'visible' && !exitDialog.current?.open);
+    const leaving = () => {
+      controller.current?.setVisible(false);
+      controller.current?.checkpointTime();
+    };
+    const checkpoint = setInterval(() => controller.current?.checkpointTime(), 1000);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leaving);
+    window.addEventListener('pageshow', visibility);
+    window.addEventListener('beforeunload', leaving);
     return () => {
+      clearInterval(checkpoint);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leaving);
+      window.removeEventListener('pageshow', visibility);
+      window.removeEventListener('beforeunload', leaving);
       abort.abort();
       controller.current?.dispose();
       controller.current = null;
@@ -206,12 +222,13 @@ function StudyPage() {
     if (exiting) return;
     setExiting(true);
     try {
-      await controller.current?.flush();
+      await controller.current?.flushForExit();
       navigate('/page/learning-agent');
     } catch {
       exitDialog.current?.close();
     } finally {
       setExiting(false);
+      controller.current?.setVisible(document.visibilityState === 'visible');
     }
   }
   const act = (payload: Parameters<LearningStudyController['act']>[0]) => {
@@ -256,7 +273,10 @@ function StudyPage() {
           aria-label="退出"
           title="退出"
           aria-haspopup="dialog"
-          onClick={() => exitDialog.current?.showModal()}
+          onClick={() => {
+            controller.current?.setVisible(false);
+            exitDialog.current?.showModal();
+          }}
         >
           <FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" />
         </button>
@@ -265,6 +285,9 @@ function StudyPage() {
         ref={exitDialog}
         className={styles.exitDialog}
         aria-labelledby="study-exit-title"
+        onClose={() => {
+          if (!exiting) controller.current?.setVisible(document.visibilityState === 'visible');
+        }}
         onCancel={(event) => {
           if (exiting) event.preventDefault();
         }}

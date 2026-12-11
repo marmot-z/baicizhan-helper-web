@@ -8,11 +8,14 @@ import { useStudyStore } from './stores/studyStore';
 import { installStudySyncLifecycle } from './services/study/syncEngine';
 import StudySyncStatus from './components/study/StudySyncStatus';
 import { accountSession } from './services/accountSession';
+import { installSettingsStorageSync } from './stores/settingsStore';
 
 function App() {
   useAuthInit();
   const isSwitchingAccount = useAuthStore((state) => state.isSwitchingAccount);
   const token = useAuthStore((state) => state.token);
+
+  useEffect(() => installSettingsStorageSync(), []);
 
   useEffect(() => {
     let reloading = false;

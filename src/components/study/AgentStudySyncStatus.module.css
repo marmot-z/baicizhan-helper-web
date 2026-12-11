@@ -1,0 +1,137 @@
+.status {
+  --sync-warning: #956815;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  margin-left: auto;
+  color: var(--muted, #666);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+:global(.dark) .status {
+  --sync-warning: #dfb76e;
+}
+
+.warning {
+  color: var(--sync-warning);
+}
+
+.messageGroup {
+  position: relative;
+  min-width: 0;
+}
+
+.message {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.message svg {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+}
+
+.message:focus-visible {
+  outline: 2px solid var(--accent, #424242);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.status .action {
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.status .action:hover:not(:disabled) {
+  color: var(--accent, #424242);
+}
+
+.status .action:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: min(280px, calc(100vw - 40px));
+  padding: 10px 12px;
+  border: 1px solid var(--border, #d4d4d4);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text, #252525);
+  box-shadow: 0 4px 14px rgb(15 23 42 / 12%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tooltip::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 7px;
+  content: '';
+}
+
+.dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 24px;
+  border: 1px solid var(--border, #d4d4d4);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--text, #252525);
+  overflow-y: auto;
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.dialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.125rem;
+}
+
+.dialog p {
+  margin: 0;
+  line-height: 1.8;
+}
+
+.dialog .dialogNote {
+  margin-top: 12px;
+  color: var(--muted, #666);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+@media (max-width: 560px) {
+  .dialog {
+    padding: 20px;
+  }
+}

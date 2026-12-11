@@ -102,6 +102,7 @@ export interface SettingsState {
   showMedia: boolean
   wordDetailAutoPronounce: boolean
   studyReviewAutoPronounce: boolean
+  agentAutoSyncToBaicizhan: boolean
   pronunciationPreference: PronunciationPreference
   shortcuts: ShortcutMap
   setTheme: (t: Theme) => void
@@ -110,6 +111,7 @@ export interface SettingsState {
   setShowMedia: (showMedia: boolean) => void
   setWordDetailAutoPronounce: (enabled: boolean) => void
   setStudyReviewAutoPronounce: (enabled: boolean) => void
+  setAgentAutoSyncToBaicizhan: (enabled: boolean) => void
   setPronunciationPreference: (preference: PronunciationPreference) => void
   setShortcut: (action: ShortcutAction, code: ShortcutCode) => void
   resetShortcuts: () => void
@@ -137,6 +139,7 @@ const mergePersistedSettings = (persistedState: unknown, currentState: SettingsS
 
   return {
     ...currentState,
+    agentAutoSyncToBaicizhan: persisted.agentAutoSyncToBaicizhan === true,
     theme: isTheme(persisted.theme) ? persisted.theme : currentState.theme,
     showMedia: typeof persisted.showMedia === 'boolean' ? persisted.showMedia : currentState.showMedia,
     wordDetailAutoPronounce:
@@ -176,6 +179,7 @@ export const useSettingsStore = create<SettingsState>()(
       showMedia: true,
       wordDetailAutoPronounce: false,
       studyReviewAutoPronounce: true,
+      agentAutoSyncToBaicizhan: false,
       pronunciationPreference: 'uk',
       shortcuts: { ...DEFAULT_SHORTCUTS },
       setTheme: (t) => {
@@ -191,6 +195,7 @@ export const useSettingsStore = create<SettingsState>()(
       setShowMedia: (showMedia) => set({ showMedia }),
       setWordDetailAutoPronounce: (wordDetailAutoPronounce) => set({ wordDetailAutoPronounce }),
       setStudyReviewAutoPronounce: (studyReviewAutoPronounce) => set({ studyReviewAutoPronounce }),
+      setAgentAutoSyncToBaicizhan: (agentAutoSyncToBaicizhan) => set({ agentAutoSyncToBaicizhan }),
       setPronunciationPreference: (pronunciationPreference) => set({ pronunciationPreference }),
       setShortcut: (action, code) => {
         const normalized = normalizeShortcutCode(code)
@@ -211,6 +216,7 @@ export const useSettingsStore = create<SettingsState>()(
         showMedia: state.showMedia,
         wordDetailAutoPronounce: state.wordDetailAutoPronounce,
         studyReviewAutoPronounce: state.studyReviewAutoPronounce,
+        agentAutoSyncToBaicizhan: state.agentAutoSyncToBaicizhan,
         pronunciationPreference: state.pronunciationPreference,
         shortcuts: state.shortcuts,
       }),
@@ -222,3 +228,14 @@ export const useSettingsStore = create<SettingsState>()(
     }
   )
 )
+
+/** Refresh browser preferences when another tab changes or removes them. */
+export const installSettingsStorageSync = () => {
+  const onStorage = (event: StorageEvent) => {
+    if ((event.key !== SETTINGS_STORAGE_KEY && event.key !== null) ||
+      (event.storageArea && event.storageArea !== window.localStorage)) return
+    void useSettingsStore.persist.rehydrate()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
+}

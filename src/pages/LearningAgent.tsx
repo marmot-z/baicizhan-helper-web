@@ -1,21 +1,24 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { faCircleQuestion, faClockRotateLeft, faPencil } from '@fortawesome/free-solid-svg-icons';
+import { faCheck, faCircleQuestion, faClockRotateLeft, faPencil, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { accountSession } from '../services/accountSession';
 import { learningAgentService } from '../services/learningAgentService';
 import type { LearningAgentProfile } from '../services/learningAgentService';
 import { useAuthStore } from '../stores/authStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { limitLearningRouteSummary } from '../utils/learningRouteSummary';
+import { useLearningAgentProgressImport } from '../hooks/useLearningAgentProgressImport';
+import AgentSyncSettings from '../components/study/AgentSyncSettings';
 import LearningAgentBookPicker from './LearningAgentBookPicker';
 import LearningAgentPreparationDialog from './LearningAgentPreparationDialog';
 import LearningAgentIntroductionDialog from './LearningAgentIntroductionDialog';
 import styles from './LearningAgent.module.css';
 
 const planFields = [
-  { name: 'dailyNew', label: '每日新学' },
-  { name: 'dailyReview', label: '每日复习' },
+  { name: 'dailyNew', label: '每日新学', shortLabel: '新学' },
+  { name: 'dailyReview', label: '每日复习', shortLabel: '复习' },
 ] as const;
 
 export default function LearningAgent() {
@@ -25,6 +28,8 @@ export default function LearningAgent() {
 
 function LearningAgentPage() {
   const navigate = useNavigate();
+  const autoSync = useSettingsStore((state) => state.agentAutoSyncToBaicizhan);
+  const setAutoSync = useSettingsStore((state) => state.setAgentAutoSyncToBaicizhan);
   const enterStudy = useCallback(() => navigate('/page/learning-agent/study'), [navigate]);
   const [profile, setProfile] = useState<LearningAgentProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,6 +48,17 @@ function LearningAgentPage() {
   const editButton = useRef<HTMLButtonElement>(null);
   const book = profile?.book;
   const bookTitle = book?.name ?? (profile ? `词书 #${profile.bookId}` : '词书介绍');
+  const bookId = profile?.bookId;
+  const bookRevision = profile?.bookRevision;
+  const refreshImportedProfile = useCallback(async (signal: AbortSignal) => {
+    const updated = await learningAgentService.getProfile(signal);
+    signal.throwIfAborted();
+    if (!updated || updated.bookId !== bookId || updated.bookRevision !== bookRevision) {
+      throw new Error('词书已变化，请重新加载');
+    }
+    setProfile(updated);
+  }, [bookId, bookRevision]);
+  const progressImport = useLearningAgentProgressImport(profile, refreshImportedProfile);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,7 +93,8 @@ function LearningAgentPage() {
 
   function closePlanEditor() {
     setIsEditing(false);
-    editButton.current?.focus();
+    setPlanError('');
+    window.requestAnimationFrame(() => editButton.current?.focus());
   }
 
   async function savePlan(event: FormEvent<HTMLFormElement>) {
@@ -141,6 +158,7 @@ function LearningAgentPage() {
                   title="更换词书"
                   aria-label="更换词书"
                   aria-haspopup="dialog"
+                  disabled={progressImport.locked}
                   onClick={() => setPickerOpen(true)}
                 >
                   <FontAwesomeIcon icon={faPencil} aria-hidden="true" />
@@ -191,72 +209,87 @@ function LearningAgentPage() {
             )}
           </section>
 
-          <section className={styles.detailSection}>
-            <div className={styles.planHeader}>
-              <h3>每日学习计划</h3>
-              <button
-                ref={editButton}
-                className={styles.editButton}
-                type="button"
-                title="修改每日学习计划"
-                aria-label="修改每日学习计划"
-                aria-expanded={isEditing}
-                aria-controls="learning-agent-plan"
-                disabled={!profile || savingPlan}
-                onClick={() => setIsEditing(!isEditing)}
-              >
-                <FontAwesomeIcon icon={faPencil} aria-hidden="true" />
-              </button>
-            </div>
-
+          <section className={`${styles.detailSection} ${styles.planSection}`} aria-labelledby="learning-agent-plan-title">
             <div id="learning-agent-plan">
               {isEditing ? (
-                <form onSubmit={savePlan}>
-                  <div className={styles.plan}>
-                    {planFields.map(({ name, label }) => (
-                      <label className={styles.planEntry} key={name}>
-                        {label}
-                        <input
-                          className={styles.planInput}
-                          type="number"
-                          name={name}
-                          min={0}
-                          max={20}
-                          aria-describedby="learning-agent-plan-range"
-                          step={1}
-                          required
-                          defaultValue={plan[name]}
-                          autoFocus={name === 'dailyNew'}
-                          disabled={savingPlan}
-                        />
-                      </label>
+                <form className={`${styles.planRow} ${styles.planEditor}`} onSubmit={savePlan}
+                  aria-labelledby="learning-agent-plan-title" aria-busy={savingPlan}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !savingPlan) {
+                      event.preventDefault();
+                      closePlanEditor();
+                    }
+                  }}>
+                  <span id="learning-agent-plan-title" className={styles.planTitle}>每日词量</span>
+                  <div className={styles.planSummary}>
+                    {planFields.map(({ name, label, shortLabel }, index) => (
+                      <span className={styles.planField} key={name}>
+                        {index > 0 && <span aria-hidden="true">·</span>}
+                        <label className={styles.planEntry}>
+                          {shortLabel}
+                          <input
+                            className={styles.planInput}
+                            type="number"
+                            name={name}
+                            aria-label={`${label}词数`}
+                            title={`${label}：0–20 词`}
+                            min={0}
+                            max={20}
+                            aria-describedby={planError ? 'learning-agent-plan-error' : undefined}
+                            step={1}
+                            required
+                            defaultValue={plan[name]}
+                            autoFocus={name === 'dailyNew'}
+                            disabled={savingPlan}
+                          />
+                        </label>
+                      </span>
                     ))}
                   </div>
-                  <p id="learning-agent-plan-range" className={styles.planHint}>新学、复习分别可设为 0–20 词。</p>
-                  {planError && <p className={styles.pickerError} role="alert">{planError}</p>}
                   <div className={styles.planActions}>
-                    <button type="button" disabled={savingPlan} onClick={closePlanEditor}>取消</button>
-                    <button className={styles.savePlan} type="submit" disabled={savingPlan}>{savingPlan ? '保存中…' : '保存'}</button>
+                    <button className={`${styles.planIconButton} ${styles.savePlan}`} type="submit" disabled={savingPlan}
+                      title={savingPlan ? '保存中…' : '保存'} aria-label={savingPlan ? '正在保存每日词量' : '保存每日词量'}>
+                      <FontAwesomeIcon icon={faCheck} aria-hidden="true" />
+                    </button>
+                    <button className={styles.planIconButton} type="button" disabled={savingPlan} onClick={closePlanEditor}
+                      title="取消" aria-label="取消修改每日词量">
+                      <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
+                    </button>
                   </div>
                 </form>
               ) : (
-                <dl className={styles.plan}>
-                  {planFields.map(({ name, label }) => (
-                    <div className={styles.planEntry} key={name}>
-                      <dt>{label}</dt>
-                      <dd><strong>{plan[name]}</strong> 词</dd>
-                    </div>
-                  ))}
-                </dl>
+                <button
+                  ref={editButton}
+                  className={`${styles.planRow} ${styles.planRowButton}`}
+                  type="button"
+                  title="修改每日词量"
+                  aria-label={`修改每日词量：新学 ${plan.dailyNew} 词，复习 ${plan.dailyReview} 词`}
+                  aria-expanded={false}
+                  aria-controls="learning-agent-plan"
+                  disabled={!profile || savingPlan}
+                  onClick={() => setIsEditing(true)}
+                >
+                  <span id="learning-agent-plan-title" className={styles.planTitle}>每日词量</span>
+                  <span className={styles.planSummary}>
+                    <span>新学 <strong>{plan.dailyNew}</strong></span>
+                    <span aria-hidden="true">·</span>
+                    <span>复习 <strong>{plan.dailyReview}</strong></span>
+                  </span>
+                  <FontAwesomeIcon className={styles.planEditIcon} icon={faPencil} aria-hidden="true" />
+                </button>
               )}
             </div>
+            {planError && <p id="learning-agent-plan-error" className={styles.planError} role="alert">{planError}</p>}
           </section>
+          <AgentSyncSettings importState={progressImport.state} importDisabled={!profile || isEditing || savingPlan || pickerOpen || preparationOpen}
+            hasActiveSession={Boolean(profile?.studySession)} onImport={progressImport.synchronize}
+            autoSync={autoSync} onAutoSyncChange={setAutoSync} />
         </div>
       </div>
 
       <div className={styles.actions}>
         <button ref={startAction} className={styles.startButton} type="button"
-          disabled={!profile || (!profile.studySession && plan.dailyNew === 0 && plan.dailyReview === 0) || isEditing || savingPlan}
+          disabled={!profile || (!profile.studySession && plan.dailyNew === 0 && plan.dailyReview === 0) || isEditing || savingPlan || progressImport.locked}
           onClick={() => profile?.studySession?.status === 'learning' ? enterStudy() : setPreparationOpen(true)}>
           {profile?.studySession ? '继续学习' : '开始学习'}
         </button>

@@ -1,6 +1,7 @@
 import { ApiError } from './api';
 import { learningAgentService } from './learningAgentService';
 import { draftKey, restoreStudyDraft } from './learningStudy';
+import { LearningStudyTimer } from './learningStudyTimer';
 import type { PreparedLearningWord, ClozeAnswers } from './learningPreparation';
 import type {
   GradeCommand,
@@ -48,6 +49,8 @@ export class LearningStudyController {
   private readonly onChange: (view: StudyViewState) => void;
   private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   private readonly api: StudyApi;
+  private readonly activeTime: LearningStudyTimer;
+  private visible = false;
 
   constructor(
     envelope: StudySessionEnvelope & { session: LearningStudySession },
@@ -60,6 +63,7 @@ export class LearningStudyController {
     this.storage = storage;
     this.api = api;
     const session = envelope.session;
+    this.activeTime = new LearningStudyTimer(session, storage);
     for (const word of session.words) this.preparedWords.set(word.topicId, word);
     let raw: string | null = null;
     try {
@@ -100,8 +104,25 @@ export class LearningStudyController {
     if (this.disposed) return;
     if (patch.session) patch = { ...patch, session: this.mergeResources(patch.session) };
     this.view = { ...this.view, ...patch };
+    this.updateActiveTime();
     this.onChange(this.view);
     this.scheduleResources();
+  }
+
+  private updateActiveTime(): void {
+    const { session, busy, saving, conflict, retryRequired } = this.view;
+    this.activeTime.update(session, this.visible && !busy && !saving && !conflict && !retryRequired && !session.grading &&
+      session.status === 'learning' && Boolean(session.words[session.currentIndex]));
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.disposed) return;
+    this.visible = visible;
+    this.updateActiveTime();
+  }
+
+  checkpointTime(): void {
+    this.activeTime.checkpoint();
   }
 
   private mergeResources(incoming: LearningStudySession): LearningStudySession {
@@ -242,6 +263,7 @@ export class LearningStudyController {
       bookRevision: this.envelope.bookRevision,
       expectedRevision: this.view.session.revision,
       actionId: crypto.randomUUID(),
+      activeTimeMs: this.activeTime.current(),
     };
   }
 
@@ -280,7 +302,9 @@ export class LearningStudyController {
           this.journal();
           this.publish({ saving: true });
           try {
+            const topicId = this.view.session.topicIds[this.view.session.currentIndex];
             const session = this.mergeResources(await this.api.studyAction(pending.command, this.abort.signal));
+            this.activeTime.acknowledge(topicId, pending.command.activeTimeMs);
             this.pendingSave = null;
             const dirty = this.edits !== pending.edits;
             this.publish({ session, dirty, error: '', saving: false, retryRequired: false });
@@ -323,7 +347,9 @@ export class LearningStudyController {
       const command = this.pendingAction ?? { ...this.context(), ...payload };
       this.pendingAction = command;
       const hinted = this.view.session.spellingHint;
+      const topicId = this.view.session.topicIds[this.view.session.currentIndex];
       const session = this.mergeResources(await this.api.studyAction(command, this.abort.signal));
+      this.activeTime.acknowledge(topicId, command.activeTimeMs);
       this.pendingAction = null;
       if (command.type === 'spell' && session.stage === 'spelling' && session.lastAnswer === 'incorrect') {
         this.publish({ session, spelling: command.answer, spellingFeedback: { hinted }, dirty: false });
@@ -383,6 +409,7 @@ export class LearningStudyController {
     try {
       await this.flush();
       const context = this.context();
+      const topicId = this.view.session.topicIds[this.view.session.currentIndex];
       submitted = true;
       const progress = (session: LearningStudySession) => this.publish({ session });
       let result: LearningStudySession;
@@ -394,6 +421,7 @@ export class LearningStudyController {
         result = await this.api.gradeTranslation(command, this.abort.signal, progress);
       }
       const session = this.mergeResources(result);
+      this.activeTime.acknowledge(topicId, context.activeTimeMs);
       this.publish({ session, translations: session.translations, clozeAnswers: session.clozeAnswers ?? {}, spelling: session.spelling, dirty: false });
     } catch (error) {
       this.failure(error);
@@ -426,8 +454,24 @@ export class LearningStudyController {
     else this.publish({ error: '', retryRequired: false });
   }
 
+  async flushForExit(): Promise<void> {
+    this.setVisible(false);
+    if (this.view.busy || this.view.session.grading) {
+      this.publish({ error: '请等待当前操作完成后退出。' });
+      throw new Error('请等待当前操作完成后退出。');
+    }
+    await this.flush();
+    if (this.view.conflict || this.pendingAction) throw new Error('请先恢复当前学习进度再退出。');
+    if (this.view.session.status === 'learning' && this.activeTime.hasPending()) {
+      await this.act({ type: 'save_time' });
+      if (this.view.retryRequired) throw new Error(this.view.error || '学习时长保存失败，请重试。');
+    }
+  }
+
   dispose(): void {
     clearTimeout(this.timer);
+    this.setVisible(false);
+    this.activeTime.checkpoint();
     this.disposed = true;
     this.abort.abort();
   }

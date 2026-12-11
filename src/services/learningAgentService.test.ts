@@ -6,6 +6,8 @@ const auth = vi.hoisted(() => ({
   logout: vi.fn(),
   listeners: new Set<(state: { token: string | null; isSwitchingAccount: boolean }) => void>(),
 }));
+const preference = vi.hoisted(() => ({ agentAutoSyncToBaicizhan: false }));
+vi.mock('../stores/settingsStore', () => ({ useSettingsStore: { getState: () => preference } }));
 vi.mock('../stores/authStore', () => ({ useAuthStore: {
   getState: () => auth,
   subscribe: (listener: typeof auth.listeners extends Set<infer T> ? T : never) => {
@@ -66,6 +68,7 @@ describe('learning agent service', () => {
   beforeEach(() => {
     accountSession.invalidate();
     accountSession.setSwitching(false);
+    preference.agentAutoSyncToBaicizhan = false;
     auth.token = 'current-token'; auth.isSwitchingAccount = false; auth.listeners.clear(); auth.logout.mockReset();
     vi.stubGlobal('window', { location: { href: '/page/learning-agent' } });
   });
@@ -79,12 +82,75 @@ describe('learning agent service', () => {
     expect(learningAgentService).not.toHaveProperty('planRoute');
   });
 
+  it('reads and starts background progress import for the current book revision', async () => {
+    const book = { bookId: 77, bookRevision: 2 };
+    const idle = { ...book, status: 'idle', result: null, error: null };
+    const syncing = { ...idle, status: 'syncing' };
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: idle });
+    const post = vi.spyOn(ApiService, 'post').mockResolvedValue({ code: 200, success: true, data: syncing });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getProgressImport(book, signal)).resolves.toEqual(idle);
+    await expect(learningAgentService.startProgressImport(book, signal)).resolves.toEqual(syncing);
+    expect(get).toHaveBeenCalledWith('/agent/profile/import-baicizhan-progress?bookId=77&bookRevision=2', { baseURL: '/', signal });
+    expect(post).toHaveBeenCalledWith('/agent/profile/import-baicizhan-progress', book, { baseURL: '/', signal });
+  });
+
+  it('rejects malformed, another revision and stale-account progress import responses', async () => {
+    const book = { bookId: 77, bookRevision: 2 };
+    const job = { ...book, status: 'syncing', result: null, error: null };
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: { ...job, bookRevision: 1 } });
+    const post = vi.spyOn(ApiService, 'post').mockResolvedValue({ code: 200, success: true, data: { ...job, status: 'idle' } });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getProgressImport(book, signal)).rejects.toThrow('格式异常');
+    await expect(learningAgentService.startProgressImport(book, signal)).rejects.toThrow('格式异常');
+    post.mockResolvedValueOnce({ code: 200, success: true, data: { ...job, status: 'completed', result: null } });
+    await expect(learningAgentService.startProgressImport(book, signal)).rejects.toThrow('格式异常');
+    get.mockImplementationOnce(async () => {
+      accountSession.invalidate();
+      return { code: 200, success: true, data: job };
+    });
+    await expect(learningAgentService.getProgressImport(book, signal)).rejects.toThrow('账号会话');
+  });
+
   it('reads membership access independently of the study profile', async () => {
     const access = { allowed: false, expiresAt: null };
     const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: access });
     const signal = new AbortController().signal;
     await expect(learningAgentService.getAccess(signal)).resolves.toEqual(access);
     expect(get).toHaveBeenCalledWith('/agent/access', { baseURL: '/', signal });
+  });
+
+  it('loads and starts sync for the requested summary with explicit uncertain retry consent', async () => {
+    const sync = {
+      sessionId: 'study/session', status: 'uncertain', totalWords: 1, autoSyncRequested: false,
+      lastAttemptAt: null, syncedAt: null, error: null, errorCode: null, retryable: false,
+    };
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: sync });
+    const post = vi.spyOn(ApiService, 'post').mockResolvedValue({ code: 200, success: true, data: sync });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getStudySync(sync.sessionId, signal)).resolves.toEqual(sync);
+    await expect(learningAgentService.startStudySync(sync.sessionId, signal)).resolves.toEqual(sync);
+    await learningAgentService.startStudySync(sync.sessionId, signal, true);
+    expect(get).toHaveBeenCalledWith('/agent/profile/study-summaries/study%2Fsession/sync', { baseURL: '/', signal });
+    expect(post).toHaveBeenNthCalledWith(1, '/agent/profile/study-summaries/study%2Fsession/sync', { retryUncertain: false, trigger: 'manual' }, { baseURL: '/', signal });
+    expect(post).toHaveBeenNthCalledWith(2, '/agent/profile/study-summaries/study%2Fsession/sync', { retryUncertain: true, trigger: 'manual' }, { baseURL: '/', signal });
+  });
+
+  it('rejects malformed or another session sync status and old-account results', async () => {
+    const sync = {
+      sessionId: 'other-session', status: 'pending', totalWords: 1, autoSyncRequested: false,
+      lastAttemptAt: null, syncedAt: null, error: null, errorCode: null, retryable: true,
+    };
+    const get = vi.spyOn(ApiService, 'get').mockResolvedValue({ code: 200, success: true, data: sync });
+    vi.spyOn(ApiService, 'post').mockResolvedValue({ code: 200, success: true, data: { ...sync, status: 'unknown' } });
+    const signal = new AbortController().signal;
+    await expect(learningAgentService.getStudySync('study-session', signal)).rejects.toThrow('学习同步状态格式异常');
+    await expect(learningAgentService.startStudySync('other-session', signal)).rejects.toThrow('学习同步状态格式异常');
+    get.mockImplementationOnce(async () => {
+      accountSession.invalidate();
+      return { code: 200, success: true, data: sync };
+    });
+    await expect(learningAgentService.getStudySync('other-session', signal)).rejects.toThrow('账号会话');
   });
 
   it.each([{ allowed: true, expiresAt: null }, { allowed: 'true', expiresAt: null }, { allowed: true, expiresAt: 'invalid' }])(
@@ -317,6 +383,20 @@ describe('learning agent service', () => {
     await expect(learningAgentService.getStudySession(new AbortController().signal)).resolves.toMatchObject({ session: studySnapshot });
     vi.spyOn(ApiService, 'post').mockResolvedValueOnce({ code: 200, success: true, data: { ...studySnapshot, id: 'another-session' } });
     await expect(learningAgentService.studyAction({ sessionId: 'study-session', actionId: 'action-1', expectedRevision: 2, bookRevision: 1, type: 'next' }, new AbortController().signal)).rejects.toThrow('进度格式异常');
+  });
+
+  it('reads the current browser preference for every attempt without changing the action identity', async () => {
+    const post = vi.spyOn(ApiService, 'post').mockResolvedValue({ code: 200, success: true, data: studySnapshot });
+    const command = { sessionId: 'study-session', actionId: 'action-1', expectedRevision: 2, bookRevision: 1, type: 'next' as const };
+    const signal = new AbortController().signal;
+    await learningAgentService.studyAction(command, signal);
+    expect(post).toHaveBeenLastCalledWith('/agent/profile/study-session/actions', { ...command, autoSyncToBaicizhan: false }, { baseURL: '/', signal });
+    preference.agentAutoSyncToBaicizhan = true;
+    await learningAgentService.studyAction(command, signal);
+    expect(post).toHaveBeenLastCalledWith('/agent/profile/study-session/actions', { ...command, autoSyncToBaicizhan: true }, { baseURL: '/', signal });
+    preference.agentAutoSyncToBaicizhan = false;
+    await learningAgentService.studyAction(command, signal);
+    expect(post).toHaveBeenLastCalledWith('/agent/profile/study-session/actions', { ...command, autoSyncToBaicizhan: false }, { baseURL: '/', signal });
   });
 
   it('loads saved summaries by session identity and uses encoded cursor pagination for the selected book', async () => {

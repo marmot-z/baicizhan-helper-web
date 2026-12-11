@@ -15,6 +15,7 @@ import { draftKey, isStudySession, restoreStudyDraft } from './learningStudy';
 import type { LearningStudySession, StudyCommand } from './learningStudy';
 import type { LearningWordPreparationCommand, PreparedLearningWord } from './learningPreparation';
 import { translationExercises } from './learningPreparation';
+import { studyTimeKey } from './learningStudyTimer';
 
 function session(): LearningStudySession {
   return {
@@ -106,6 +107,128 @@ function fixture(initial = session()) {
 }
 
 afterEach(() => vi.useRealTimers());
+
+describe('Agent active-time command persistence', () => {
+  it('includes time spent before submission and excludes saving and busy request intervals', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const client = f.makeClient();
+    client.setVisible(true);
+    await vi.advanceTimersByTimeAsync(1200);
+    const request = deferred<LearningStudySession>();
+    f.api.studyAction.mockImplementationOnce(() => request.promise);
+    const action = client.act({ type: 'hint' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.api.studyAction.mock.calls[0]?.[0].activeTimeMs).toBe(1200);
+    await vi.advanceTimersByTimeAsync(5000);
+    request.resolve({ ...session(), revision: 4, wordActiveTimeMs: { '11': 1200 } });
+    await action;
+    await vi.advanceTimersByTimeAsync(300);
+    await client.act({ type: 'hint' });
+    expect(f.api.studyAction.mock.calls[1]?.[0].activeTimeMs).toBe(1500);
+    client.dispose();
+  });
+
+  it('retries an uncertain action with its original time and action ID', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const client = f.makeClient();
+    client.setVisible(true);
+    await vi.advanceTimersByTimeAsync(750);
+    f.api.studyAction.mockRejectedValueOnce(new Error('connection lost'));
+    await client.act({ type: 'hint' });
+    const failed = f.api.studyAction.mock.calls[0]?.[0];
+    await vi.advanceTimersByTimeAsync(10000);
+    await client.retry();
+    expect(f.api.studyAction.mock.calls[1]?.[0]).toEqual(failed);
+    expect(failed?.activeTimeMs).toBe(750);
+    client.dispose();
+  });
+
+  it('pauses while hidden and while a draft save is in flight', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const client = f.makeClient();
+    client.setVisible(true);
+    await vi.advanceTimersByTimeAsync(400);
+    client.setVisible(false);
+    await vi.advanceTimersByTimeAsync(15000);
+    client.setVisible(true);
+    await vi.advanceTimersByTimeAsync(100);
+    client.edit({ spelling: 'a' });
+    const request = deferred<LearningStudySession>();
+    f.api.studyAction.mockImplementationOnce(() => request.promise);
+    const saving = client.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.api.studyAction.mock.calls[0]?.[0].activeTimeMs).toBe(500);
+    await vi.advanceTimersByTimeAsync(8000);
+    request.resolve({ ...session(), revision: 4, wordActiveTimeMs: { '11': 500 } });
+    await saving;
+    await vi.advanceTimersByTimeAsync(200);
+    await client.act({ type: 'hint' });
+    expect(f.api.studyAction.mock.calls[1]?.[0].activeTimeMs).toBe(700);
+    client.dispose();
+  });
+
+  it('excludes time spent waiting for AI grading and resumes when feedback becomes available', async () => {
+    vi.useFakeTimers();
+    const initial = { ...session(), stage: 'translation' as const };
+    const f = fixture(initial);
+    const client = f.makeClient();
+    const result = deferred<LearningStudySession>();
+    f.api.gradeTranslation.mockImplementationOnce(() => result.promise);
+    client.setVisible(true);
+    await vi.advanceTimersByTimeAsync(900);
+    const grading = client.grade();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.api.gradeTranslation.mock.calls[0]?.[0]).toMatchObject({ activeTimeMs: 900 });
+    await vi.advanceTimersByTimeAsync(12000);
+    result.resolve({ ...initial, stage: 'feedback', revision: 5, wordActiveTimeMs: { '11': 900 } });
+    await grading;
+    await vi.advanceTimersByTimeAsync(400);
+    await client.act({ type: 'next' });
+    expect(f.api.studyAction.mock.calls[0]?.[0].activeTimeMs).toBe(1300);
+    client.dispose();
+  });
+
+  it('restores time after refresh and saves it on exit even without an edited draft', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const first = f.makeClient();
+    first.setVisible(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    first.checkpointTime();
+    first.dispose();
+    await vi.advanceTimersByTimeAsync(60000);
+    const restored = f.makeClient();
+    restored.setVisible(true);
+    await vi.advanceTimersByTimeAsync(300);
+    await restored.flushForExit();
+    expect(f.api.studyAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'save_time', activeTimeMs: 1400 }), expect.any(AbortSignal));
+    expect(f.values.has(studyTimeKey(session()))).toBe(false);
+    restored.dispose();
+  });
+
+  it('flushes edited content before exit and does not send a redundant time-only command', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const client = f.makeClient();
+    client.setVisible(true);
+    await vi.advanceTimersByTimeAsync(650);
+    client.edit({ spelling: 'avoid' });
+    await client.flushForExit();
+    expect(f.api.studyAction.mock.calls.map(([command]) => command.type)).toEqual(['save_draft']);
+    expect(f.api.studyAction.mock.calls[0]?.[0]).toMatchObject({ activeTimeMs: 650, spelling: 'avoid' });
+    client.dispose();
+  });
+
+  it('validates cumulative server time before accepting a session', () => {
+    expect(isStudySession({ ...session(), wordActiveTimeMs: { '11': 1500 } })).toBe(true);
+    for (const time of [{ '11': -1 }, { '11': 1.5 }, { '99': 100 }, { '11': '100' }]) {
+      expect(isStudySession({ ...session(), wordActiveTimeMs: time })).toBe(false);
+    }
+  });
+});
 
 it('accepts legacy grading feedback and validates new annotation positions against the submitted answer', () => {
   const snapshot = session();

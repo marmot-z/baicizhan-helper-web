@@ -3,6 +3,7 @@ import type { UserBookBasicInfo } from '../types';
 import { ApiError, ApiService } from './api';
 import { accountSession } from './accountSession';
 import { useAuthStore } from '../stores/authStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { readSse } from './sse';
 import { isRecord, isPreparedWord, isTopicIds } from './learningPreparation';
 import type {
@@ -15,6 +16,10 @@ import { isStudySession } from './learningStudy';
 import type { GradeCommand, LearningStudySession, StudyCommand, StudySessionEnvelope } from './learningStudy';
 import { isStudySummary, isSummaryHistory } from './learningSummary';
 import type { StudySummary, SummaryHistory, SummaryPart } from './learningSummary';
+import { isAgentStudySync } from './learningAgentSync';
+import type { AgentStudySync } from './learningAgentSync';
+import { isProgressImportJob } from './learningAgentProgressImport';
+import type { ProgressImportBook, ProgressImportJob } from './learningAgentProgressImport';
 
 export interface LearningAgentProfile {
   bookId: number;
@@ -116,6 +121,55 @@ async function streamAgent<T>(
 }
 
 export const learningAgentService = {
+  async getProgressImport(book: ProgressImportBook, signal: AbortSignal): Promise<ProgressImportJob> {
+    signal.throwIfAborted();
+    const version = accountSession.getVersion();
+    const query = new URLSearchParams({ bookId: String(book.bookId), bookRevision: String(book.bookRevision) });
+    const { data } = await ApiService.get<unknown>(`${profilePath}/import-baicizhan-progress?${query}`, { baseURL: '/', signal });
+    signal.throwIfAborted();
+    accountSession.assertCurrent(version);
+    if (!isProgressImportJob(data) || data.bookId !== book.bookId || data.bookRevision !== book.bookRevision) {
+      throw new Error('百词斩进度同步状态格式异常，请重试');
+    }
+    return data;
+  },
+
+  async startProgressImport(book: ProgressImportBook, signal: AbortSignal): Promise<ProgressImportJob> {
+    signal.throwIfAborted();
+    const version = accountSession.getVersion();
+    const { data } = await ApiService.post<unknown>(`${profilePath}/import-baicizhan-progress`, {
+      bookId: book.bookId, bookRevision: book.bookRevision,
+    }, { baseURL: '/', signal });
+    signal.throwIfAborted();
+    accountSession.assertCurrent(version);
+    if (!isProgressImportJob(data) || data.bookId !== book.bookId || data.bookRevision !== book.bookRevision || data.status === 'idle') {
+      throw new Error('百词斩进度同步状态格式异常，请重试');
+    }
+    return data;
+  },
+
+  async getStudySync(sessionId: string, signal: AbortSignal): Promise<AgentStudySync> {
+    signal.throwIfAborted();
+    const version = accountSession.getVersion();
+    const { data } = await ApiService.get<unknown>(`${profilePath}/study-summaries/${encodeURIComponent(sessionId)}/sync`, { baseURL: '/', signal });
+    signal.throwIfAborted();
+    accountSession.assertCurrent(version);
+    if (!isAgentStudySync(data) || data.sessionId !== sessionId) throw new Error('学习同步状态格式异常，请重试');
+    return data;
+  },
+
+  async startStudySync(
+    sessionId: string, signal: AbortSignal, retryUncertain = false, trigger: 'automatic' | 'manual' = 'manual'
+  ): Promise<AgentStudySync> {
+    signal.throwIfAborted();
+    const version = accountSession.getVersion();
+    const { data } = await ApiService.post<unknown>(`${profilePath}/study-summaries/${encodeURIComponent(sessionId)}/sync`, { retryUncertain, trigger }, { baseURL: '/', signal });
+    signal.throwIfAborted();
+    accountSession.assertCurrent(version);
+    if (!isAgentStudySync(data) || data.sessionId !== sessionId) throw new Error('学习同步状态格式异常，请重试');
+    return data;
+  },
+
   async getAccess(signal: AbortSignal): Promise<LearningAgentAccess> {
     const { data } = await ApiService.get<LearningAgentAccess>('/agent/access', { baseURL: '/', signal });
     if (!isRecord(data) || typeof data.allowed !== 'boolean' ||
@@ -219,7 +273,9 @@ export const learningAgentService = {
   },
 
   async studyAction(command: StudyCommand, signal: AbortSignal): Promise<LearningStudySession> {
-    const { data } = await ApiService.post<unknown>(`${profilePath}/study-session/actions`, command, { baseURL: '/', signal });
+    const { data } = await ApiService.post<unknown>(`${profilePath}/study-session/actions`, {
+      ...command, autoSyncToBaicizhan: useSettingsStore.getState().agentAutoSyncToBaicizhan,
+    }, { baseURL: '/', signal });
     if (!isStudySession(data) || data.id !== command.sessionId) throw new Error('学习进度格式异常，请重试');
     return data;
   },

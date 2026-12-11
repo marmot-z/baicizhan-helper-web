@@ -13,6 +13,7 @@ import { useLearningAccess } from '../hooks/useLearningAccess';
 import styles from './LearningAgentSummary.module.css';
 import { AnnotatedTranslation } from '../components/study/AnnotatedTranslation';
 import { exportLearningSummaryPdf } from '../utils/learningSummaryPdf';
+import AgentStudySyncStatus from '../components/study/AgentStudySyncStatus';
 
 const skillIcons = { listening: faHeadphones, translation: faLanguage, spelling: faPen };
 const skillLabels = { listening: '听写', translation: '翻译', spelling: '拼写' };
@@ -367,7 +368,10 @@ function SummaryPage() {
         </p>}
         {summary && <LearningAgentSummaryContent summary={summary} busy={generating} onRetry={canGenerate ? retryPart : undefined} />}
         {exportError && <p className={styles.notice} role="alert" data-pdf-ignore>{exportError}</p>}
-        <div className={styles.actions} data-pdf-ignore><Link to="/page/learning-agent">返回 Agent 首页</Link></div>
+        <footer className={styles.actions} data-pdf-ignore>
+          <Link to="/page/learning-agent">返回 Agent 首页</Link>
+          <AgentStudySyncStatus sessionId={sessionId} />
+        </footer>
       </article>
     </main>
   );
